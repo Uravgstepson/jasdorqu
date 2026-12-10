@@ -1,0 +1,200 @@
+import type { Order, OrderStatus } from "../orders/types";
+import type {
+  PaymentIntentInput,
+  PaymentMethod,
+  PaymentProvider,
+  PaymentRecord,
+  PaymentStatus,
+  PaymentTransactionRecord,
+  PaymentTransactionType,
+  PaymentWebhookEvent,
+  PaymentWebhookResult,
+} from "./types";
+import { validateOrderForPayment } from "./payment-validation";
+
+export const MOCK_PAYMENT_EXPIRY_MINUTES = 30;
+
+export interface CreatePaymentAttemptResult {
+  payment: PaymentRecord | null;
+  transaction: PaymentTransactionRecord | null;
+  reused: boolean;
+  errors: string[];
+}
+
+function createId(prefix: string): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export async function createPaymentAttempt(
+  order: Order,
+  method: PaymentMethod,
+  existingPayments: readonly PaymentRecord[],
+  provider: PaymentProvider,
+  now = new Date(),
+): Promise<CreatePaymentAttemptResult> {
+  const errors = validateOrderForPayment(order);
+  if (errors.length > 0) return { payment: null, transaction: null, reused: false, errors };
+
+  const orderAttempts = existingPayments.filter((payment) => payment.orderId === order.id);
+  const pending = orderAttempts.find((payment) => payment.status === "pending");
+  if (pending) {
+    if (Date.parse(pending.expiresAt) > now.getTime()) {
+      return { payment: pending, transaction: null, reused: true, errors: [] };
+    }
+    return {
+      payment: null,
+      transaction: null,
+      reused: false,
+      errors: ["Pembayaran ini sudah melewati waktu berlaku dan perlu diperbarui oleh server. Buat order baru untuk mencoba lagi."],
+    };
+  }
+  if (orderAttempts.length > 0) {
+    return {
+      payment: null,
+      transaction: null,
+      reused: false,
+      errors: ["Order ini sudah memiliki payment attempt. Untuk mencoba lagi, pelanggan harus membuat checkout dan order baru."],
+    };
+  }
+
+  const id = createId("pay");
+  const expiresAt = new Date(now.getTime() + MOCK_PAYMENT_EXPIRY_MINUTES * 60_000).toISOString();
+  const intentInput: PaymentIntentInput = {
+    paymentId: id,
+    orderId: order.id,
+    // Amount always comes from the saved order snapshot, never from a UI amount field.
+    amountIdr: order.grandTotalIdr,
+    method,
+    expiresAt,
+  };
+  const intent = await provider.createIntent(intentInput);
+  const timestamp = now.toISOString();
+  const payment: PaymentRecord = {
+    id,
+    orderId: order.id,
+    provider: provider.id,
+    providerReference: intent.providerReference,
+    amountIdr: order.grandTotalIdr,
+    currency: "IDR",
+    method,
+    status: "pending",
+    createdAt: timestamp,
+    expiresAt,
+    paidAt: null,
+    updatedAt: timestamp,
+    refundedAmountIdr: 0,
+  };
+  const transaction = createPaymentTransaction(payment, "payment_initiated", timestamp, "Payment simulasi dibuat; belum ada instruksi pembayaran yang dapat dipakai.");
+  return { payment, transaction, reused: false, errors: [] };
+}
+
+export function createPaymentTransaction(
+  payment: PaymentRecord,
+  type: PaymentTransactionType,
+  createdAt: string,
+  note: string,
+  providerEventReference: string | null = null,
+): PaymentTransactionRecord {
+  return {
+    id: createId("txn"),
+    paymentId: payment.id,
+    orderId: payment.orderId,
+    provider: payment.provider,
+    providerReference: payment.providerReference,
+    providerEventReference,
+    type,
+    status: payment.status,
+    amountIdr: payment.amountIdr,
+    currency: payment.currency,
+    createdAt,
+    note,
+  };
+}
+
+export function canTransitionPaymentStatus(
+  current: PaymentStatus,
+  next: PaymentStatus,
+  providerVerified = false,
+  hasRefundRecord = false,
+): boolean {
+  if (current === "pending") {
+    return providerVerified && ["paid", "failed", "expired"].includes(next);
+  }
+  if (current === "paid") {
+    return hasRefundRecord && ["refunded", "partially_refunded"].includes(next);
+  }
+  if (current === "partially_refunded") {
+    return hasRefundRecord && next === "refunded";
+  }
+  return false;
+}
+
+export function applyVerifiedWebhookEvent(
+  payment: PaymentRecord,
+  order: Order,
+  event: PaymentWebhookEvent,
+  verified: boolean,
+  now = new Date(),
+): PaymentWebhookResult {
+  const reject = (error: string): PaymentWebhookResult => ({
+    accepted: false,
+    duplicate: false,
+    payment: null,
+    orderStatus: null,
+    error,
+  });
+  if (!verified) return reject("Signature webhook tidak valid.");
+  if (payment.status !== "pending") return reject("Payment attempt sudah terminal dan tidak dapat diproses ulang.");
+  if (
+    event.paymentId !== payment.id ||
+    event.orderId !== payment.orderId ||
+    event.providerReference !== payment.providerReference
+  ) return reject("Payment ID, order ID, atau provider reference tidak cocok.");
+  if (event.amountIdr !== payment.amountIdr || event.currency !== payment.currency || event.amountIdr !== order.grandTotalIdr) {
+    return reject("Nominal atau currency webhook tidak cocok dengan payment dan order tersimpan.");
+  }
+  const occurredAt = Date.parse(event.occurredAt);
+  if (Number.isNaN(occurredAt)) return reject("Waktu event provider tidak valid.");
+  if (event.outcome === "paid" && occurredAt > Date.parse(payment.expiresAt)) {
+    return reject("Pembayaran kedaluwarsa tidak dapat ditandai paid tanpa rekonsiliasi provider.");
+  }
+
+  const statusByOutcome: Record<PaymentWebhookEvent["outcome"], PaymentStatus> = {
+    paid: "paid",
+    failed: "failed",
+    expired: "expired",
+  };
+  const nextStatus = statusByOutcome[event.outcome];
+  if (!canTransitionPaymentStatus(payment.status, nextStatus, true)) {
+    return reject("Transisi status pembayaran tidak diizinkan.");
+  }
+
+  const updatedAt = now.toISOString();
+  const updatedPayment: PaymentRecord = {
+    ...payment,
+    status: nextStatus,
+    paidAt: nextStatus === "paid" ? event.occurredAt : null,
+    updatedAt,
+  };
+  const orderStatusByOutcome: Record<PaymentWebhookEvent["outcome"], OrderStatus> = {
+    paid: "paid",
+    failed: "payment_failed",
+    expired: "expired",
+  };
+  return {
+    accepted: true,
+    duplicate: false,
+    payment: updatedPayment,
+    orderStatus: orderStatusByOutcome[event.outcome],
+    error: null,
+  };
+}
+
+/** Called by a trusted server clock/scheduled job only; never by a browser countdown. */
+export function expirePendingPayment(payment: PaymentRecord, serverNow: Date): PaymentRecord | null {
+  if (payment.status !== "pending" || Date.parse(payment.expiresAt) > serverNow.getTime()) return null;
+  return { ...payment, status: "expired", updatedAt: serverNow.toISOString() };
+}

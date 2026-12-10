@@ -1,26 +1,147 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+
+  --jq-color-brand: #006241;
+  --jq-color-brand-dark: #075235;
+  --jq-color-brand-soft: #00754a;
+  --jq-color-brand-contrast: #315d48;
+  --jq-color-brand-outline: #74b689;
+  --jq-color-brand-tint: #e1f0df;
+  --jq-color-ink: #17372b;
+  --jq-color-ink-muted: #829286;
+  --jq-color-cream: #f4f2e9;
+  --jq-color-surface: #fffdf6;
+  --jq-color-white: #ffffff;
+  --jq-color-mint: #dcefc9;
+  --jq-color-lime: #b9e276;
+  --jq-color-success: #00a862;
+  --jq-color-danger: #d44747;
+  --jq-color-border: #e1e5da;
+  --jq-font-sans: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  --jq-radius-card: 1rem;
+  --jq-radius-card-large: 1.5rem;
+  --jq-radius-capsule: 9999px;
+  --jq-space-page: 1.25rem;
+
+  --background: var(--jq-color-cream);
+  --foreground: var(--jq-color-ink);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --color-jq-brand: var(--jq-color-brand);
+  --color-jq-brand-dark: var(--jq-color-brand-dark);
+  --color-jq-brand-soft: var(--jq-color-brand-soft);
+  --color-jq-brand-contrast: var(--jq-color-brand-contrast);
+  --color-jq-brand-outline: var(--jq-color-brand-outline);
+  --color-jq-brand-tint: var(--jq-color-brand-tint);
+  --color-jq-ink: var(--jq-color-ink);
+  --color-jq-ink-muted: var(--jq-color-ink-muted);
+  --color-jq-cream: var(--jq-color-cream);
+  --color-jq-surface: var(--jq-color-surface);
+  --color-jq-white: var(--jq-color-white);
+  --color-jq-mint: var(--jq-color-mint);
+  --color-jq-lime: var(--jq-color-lime);
+  --color-jq-success: var(--jq-color-success);
+  --color-jq-danger: var(--jq-color-danger);
+  --color-jq-border: var(--jq-color-border);
+  --font-sans: var(--jq-font-sans);
+  --radius-jq-card: var(--jq-radius-card);
+  --radius-jq-card-large: var(--jq-radius-card-large);
+  --radius-jq-capsule: var(--jq-radius-capsule);
+  --spacing-jq-page: var(--jq-space-page);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--jq-font-sans);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@layer components {
+  .jq-card {
+    @apply rounded-jq-card border border-jq-border bg-jq-white shadow-sm;
+  }
+
+  .jq-button-primary {
+    @apply min-h-11 rounded-jq-capsule bg-jq-brand px-4 py-2 text-sm font-bold text-jq-white transition-colors hover:bg-jq-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-jq-brand;
+  }
+
+  .jq-button-secondary {
+    @apply min-h-11 rounded-jq-capsule bg-jq-mint px-4 py-2 text-sm font-bold text-jq-brand transition-colors hover:bg-jq-lime focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-jq-brand;
+  }
+
+  .jq-nav-item-active {
+    @apply bg-jq-mint text-jq-brand-soft;
+  }
+
+  .jq-nav-item-idle {
+    @apply text-jq-ink-muted hover:text-jq-brand-contrast;
+  }
+
+  .jq-admin-shell {
+    @apply min-h-screen bg-jq-cream text-jq-ink;
+  }
+
+  .jq-admin-login {
+    @apply mx-auto mt-12 w-[calc(100%-2rem)] max-w-md rounded-3xl border border-jq-border bg-jq-white p-6 shadow-sm sm:mt-24 sm:p-8;
+  }
+
+  .jq-admin-card {
+    @apply rounded-2xl border border-jq-border bg-jq-white p-4 shadow-sm sm:p-5;
+  }
+
+  .jq-admin-stat {
+    @apply rounded-2xl border border-jq-border bg-jq-white p-4;
+  }
+
+  .jq-admin-stat span {
+    @apply block text-xs font-semibold text-jq-ink-muted;
+  }
+
+  .jq-admin-stat strong {
+    @apply mt-1 block text-2xl font-black text-jq-brand;
+  }
+
+  .jq-admin-stat small {
+    @apply mt-1 block text-[11px] text-jq-ink-muted;
+  }
+
+  .jq-admin-tab {
+    @apply inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-jq-border bg-jq-white px-4 text-sm font-bold text-jq-ink-muted;
+  }
+
+  .jq-admin-tab.is-active {
+    @apply border-jq-brand bg-jq-brand text-white;
+  }
+
+  .jq-admin-tab span {
+    @apply rounded-full bg-black/10 px-2 py-0.5 text-xs;
+  }
+
+  .jq-admin-field {
+    @apply flex min-w-0 flex-col gap-1.5 text-xs font-bold text-jq-ink;
+  }
+
+  .jq-admin-field input,
+  .jq-admin-field select,
+  .jq-admin-field textarea {
+    @apply min-h-11 w-full rounded-xl border border-jq-border bg-white px-3 py-2 text-sm font-normal outline-none focus:border-jq-brand focus:ring-2 focus:ring-jq-brand/15;
+  }
+
+  .jq-admin-field textarea {
+    @apply min-h-20 resize-y;
+  }
+
+  .jq-admin-wide {
+    @apply sm:col-span-2;
+  }
 }
