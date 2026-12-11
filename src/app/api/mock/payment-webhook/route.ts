@@ -6,8 +6,8 @@ import {
 
 export const runtime = "nodejs";
 
-// Intentionally unconfigured: current orders/payments live in browser localStorage,
-// which a server webhook cannot access or treat as authoritative.
+// Intentionally unconfigured: payment attempts remain local simulations, so
+// this route cannot persist provider events or change the database order status.
 function getPaymentWebhookRepository(): PaymentWebhookRepository | null {
   return null;
 }

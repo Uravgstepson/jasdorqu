@@ -14,7 +14,7 @@ interface CheckoutPanelProps {
   isSaving: boolean;
   onNameChange: (value: string) => void;
   onPhoneChange: (value: string) => void;
-  onIdentitySubmit: () => void;
+  onIdentitySubmit: () => Promise<void>;
   onConfirm: () => Promise<boolean>;
   onBack: () => void;
   customer: CustomerSnapshot | null;
@@ -26,7 +26,7 @@ export function CheckoutPanel(props: CheckoutPanelProps) {
   if (props.step === "identity") {
     return (
       <>
-        <CheckoutHeader eyebrow="Checkout simulasi · 1 dari 2" title="Identitas pelanggan" />
+        <CheckoutHeader eyebrow="Checkout · 1 dari 2" title="Identitas pelanggan" />
         <section className="space-y-4 px-jq-page pt-6">
           <div className="rounded-jq-card-large border border-jq-border bg-jq-white p-5 shadow-sm">
             <p className="text-sm leading-6 text-jq-ink-muted">
@@ -36,7 +36,7 @@ export function CheckoutPanel(props: CheckoutPanelProps) {
               className="mt-5 space-y-4"
               onSubmit={(event: FormEvent<HTMLFormElement>) => {
                 event.preventDefault();
-                props.onIdentitySubmit();
+                void props.onIdentitySubmit();
               }}
             >
               <label className="block text-sm font-bold" htmlFor="customer-name">
@@ -69,13 +69,13 @@ export function CheckoutPanel(props: CheckoutPanelProps) {
                 />
               </label>
               {props.errors.length > 0 && <ValidationErrors errors={props.errors} />}
-              <button type="submit" className="jq-button-primary w-full">
-                Lanjut ke review pesanan
+              <button type="submit" disabled={props.isSaving} className="jq-button-primary w-full disabled:opacity-60">
+                {props.isSaving ? "Memeriksa harga terbaru…" : "Lanjut ke review pesanan"}
               </button>
             </form>
           </div>
           <p className="rounded-jq-card border border-jq-border bg-jq-white p-4 text-xs leading-5 text-jq-ink-muted">
-            Data checkout dan riwayat pesanan simulasi disimpan lokal di browser perangkat ini. Belum ada data yang dikirim ke server.
+            Harga dan ketersediaan akan diperiksa ulang server sebelum order dibuat. Riwayat order guest hanya dapat dibuka dari sesi browser ini.
           </p>
           <button type="button" onClick={props.onBack} className="min-h-11 w-full rounded-jq-capsule font-bold text-jq-ink-muted">
             Kembali ke ringkasan
@@ -87,7 +87,7 @@ export function CheckoutPanel(props: CheckoutPanelProps) {
 
   return (
     <>
-      <CheckoutHeader eyebrow="Checkout simulasi · 2 dari 2" title="Review pesanan" />
+      <CheckoutHeader eyebrow="Checkout · 2 dari 2" title="Review pesanan" />
       <section className="space-y-4 px-jq-page pt-6">
         <div className="rounded-jq-card-large border border-jq-border bg-jq-white p-5 shadow-sm">
           <p className="text-xs font-bold uppercase tracking-[0.12em] text-jq-ink-muted">Identitas pemanggilan</p>
@@ -96,7 +96,7 @@ export function CheckoutPanel(props: CheckoutPanelProps) {
         </div>
 
         <div className="rounded-jq-card-large border border-jq-border bg-jq-white p-5 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-[0.12em] text-jq-ink-muted">Outlet pickup · simulasi</p>
+          <p className="text-xs font-bold uppercase tracking-[0.12em] text-jq-ink-muted">Outlet pickup</p>
           <h2 className="mt-1 text-lg font-black">{props.summary.outletName}</h2>
           <p className="mt-1 text-sm text-jq-ink-muted">{props.summary.merchantName}</p>
           <ul className="mt-4 divide-y divide-jq-border border-t border-jq-border">
@@ -110,35 +110,35 @@ export function CheckoutPanel(props: CheckoutPanelProps) {
                   </div>
                   <p className="shrink-0 text-sm font-black">{formatRupiah(line.dealSubtotalIdr)}</p>
                 </div>
-                <p className="mt-1 text-xs text-jq-brand-dark">Hemat {formatRupiah(line.savingsIdr)} · simulasi</p>
+                <p className="mt-1 text-xs text-jq-brand-dark">Hemat {formatRupiah(line.savingsIdr)}</p>
               </li>
             ))}
           </ul>
           <dl className="space-y-2 border-t border-jq-border pt-4 text-sm">
             <div className="flex justify-between gap-3 text-jq-ink-muted"><dt>Total item</dt><dd>{props.summary.itemCount}</dd></div>
             <div className="flex justify-between gap-3 text-jq-ink-muted"><dt>Total penghematan</dt><dd>{formatRupiah(props.summary.savingsTotalIdr)}</dd></div>
-            <div className="flex justify-between gap-3 border-t border-jq-border pt-3 text-base font-black"><dt>Total pembayaran simulasi</dt><dd>{formatRupiah(props.summary.dealTotalIdr)}</dd></div>
+            <div className="flex justify-between gap-3 border-t border-jq-border pt-3 text-base font-black"><dt>Total pembayaran</dt><dd>{formatRupiah(props.summary.dealTotalIdr)}</dd></div>
           </dl>
         </div>
 
         {props.errors.length > 0 && <ValidationErrors errors={props.errors} />}
         <button type="button" disabled={props.isSaving} onClick={() => setShowConfirmation(true)} className="jq-button-primary w-full disabled:opacity-60">
-          Konfirmasi order simulasi
+          Konfirmasi order
         </button>
         <button type="button" onClick={props.onBack} className="min-h-11 w-full rounded-jq-capsule font-bold text-jq-ink-muted">
           Kembali ke identitas
         </button>
-        <p className="text-center text-xs leading-5 text-jq-ink-muted">Belum ada pembayaran. Ketersediaan outlet tidak dikendalikan JasdorQU.</p>
+        <p className="text-center text-xs leading-5 text-jq-ink-muted">Harga di atas adalah kutipan server yang berlaku singkat. Belum ada pembayaran sungguhan.</p>
       </section>
 
       {showConfirmation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-jq-ink/60 p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="confirm-order-title" className="w-full max-w-sm rounded-jq-card-large bg-jq-white p-5 shadow-2xl">
-            <h2 id="confirm-order-title" className="text-xl font-black">Buat order simulasi?</h2>
-            <p className="mt-2 text-sm leading-6 text-jq-ink-muted">Order akan disimpan di browser perangkat ini dengan status Menunggu pembayaran. Tidak ada pembayaran atau pesanan merchant yang dikirim.</p>
+            <h2 id="confirm-order-title" className="text-xl font-black">Buat order?</h2>
+            <p className="mt-2 text-sm leading-6 text-jq-ink-muted">Server akan memeriksa ulang harga sebelum menyimpan order dengan status Menunggu pembayaran. Belum ada pembayaran sungguhan.</p>
             <div className="mt-5 grid gap-2">
-              <button type="button" disabled={props.isSaving} onClick={async () => { const created = await props.onConfirm(); if (created) setShowConfirmation(false); }} className="jq-button-primary w-full disabled:opacity-60">
-                {props.isSaving ? "Menyimpan order…" : "Ya, buat order simulasi"}
+              <button type="button" disabled={props.isSaving} onClick={async () => { await props.onConfirm(); setShowConfirmation(false); }} className="jq-button-primary w-full disabled:opacity-60">
+                {props.isSaving ? "Menyimpan order…" : "Ya, buat order"}
               </button>
               <button type="button" disabled={props.isSaving} onClick={() => setShowConfirmation(false)} className="min-h-11 rounded-jq-capsule border border-jq-border px-4 text-sm font-bold">Batal</button>
             </div>
@@ -154,7 +154,7 @@ function CheckoutHeader({ eyebrow, title }: { eyebrow: string; title: string }) 
     <header className="bg-jq-brand px-jq-page pb-7 pt-7 text-jq-white">
       <p className="text-xs text-[#c8dfcf]">{eyebrow}</p>
       <h1 className="mt-1 text-3xl font-black tracking-[-0.05em]">{title}</h1>
-      <p className="mt-2 text-sm leading-6 text-[#c8dfcf]">Guest checkout · seluruh data masih simulasi</p>
+      <p className="mt-2 text-sm leading-6 text-[#c8dfcf]">Checkout tamu · tanpa akun</p>
     </header>
   );
 }

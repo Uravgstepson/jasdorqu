@@ -81,7 +81,9 @@ export function createOrderFromCart(
     merchantName: summary.merchantName,
     products: summary.lines.map((line) => ({
       productId: line.productId,
+      dealId: line.productId,
       productName: line.name,
+      dealName: line.name,
       variantId: line.variantId,
       variantLabel: line.variantLabel,
       quantity: line.quantity,
@@ -91,12 +93,15 @@ export function createOrderFromCart(
       savingsIdr: line.savingsIdr,
     })),
     itemCount: summary.itemCount,
+    subtotalIdr: summary.dealTotalIdr + summary.savingsTotalIdr,
+    discountTotalIdr: summary.savingsTotalIdr,
     referenceTotalIdr: summary.referenceTotalIdr,
     totalSavingsIdr: summary.savingsTotalIdr,
     grandTotalIdr: summary.dealTotalIdr,
     status: "pending_payment",
     createdAt: timestamp,
     updatedAt: timestamp,
+    expiresAt: new Date(now.getTime() + 30 * 60_000).toISOString(),
   };
 
   return { order, errors: [] };

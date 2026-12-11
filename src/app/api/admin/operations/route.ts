@@ -220,6 +220,14 @@ export async function PATCH(request: Request) {
         }
         return updated[0];
       }
+      if (kind === "outlets" && action === "order_acceptance") {
+        if (typeof body.acceptsOrders !== "boolean") throw new DomainError("Pilihan penerimaan order tidak valid.");
+        const before = await tx`SELECT * FROM outlets WHERE id=${id}::uuid FOR UPDATE`;
+        if (!before.length) throw new DomainError("Outlet tidak ditemukan.");
+        const updated = await tx`UPDATE outlets SET accepts_orders=${body.acceptsOrders},updated_at=now() WHERE id=${id}::uuid RETURNING *`;
+        await tx`INSERT INTO activity_logs (entity_type,entity_id,actor,action,previous_value,new_value) VALUES ('outlets',${id}::uuid,${actor},'order_acceptance_changed',${JSON.stringify(before[0])}::jsonb,${JSON.stringify(updated[0])}::jsonb)`;
+        return updated[0];
+      }
       if (kind === "outlets" && action === "update") {
         const data = isRecord(body.data) ? body.data : {};
         const name = str(data.name,160), address = str(data.address,300), city = str(data.city,100), province = str(data.province,100);

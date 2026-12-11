@@ -1,8 +1,11 @@
 import type { Order } from "../orders/types";
 
-export function validateOrderForPayment(order: Order): string[] {
+export function validateOrderForPayment(order: Order, now = new Date()): string[] {
   const errors: string[] = [];
   if (order.status !== "pending_payment") errors.push("Order tidak berstatus menunggu pembayaran.");
+  if (!Number.isFinite(Date.parse(order.expiresAt)) || Date.parse(order.expiresAt) <= now.getTime()) {
+    errors.push("Order sudah kedaluwarsa dan tidak dapat dibayar.");
+  }
   if (!Number.isInteger(order.grandTotalIdr) || order.grandTotalIdr <= 0) {
     errors.push("Nominal order tidak valid.");
   }

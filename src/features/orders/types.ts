@@ -7,7 +7,9 @@ export type OrderStatus =
 
 export interface OrderProductSnapshot {
   productId: string;
+  dealId: string;
   productName: string;
+  dealName: string;
   variantId: string | null;
   variantLabel: string | null;
   quantity: number;
@@ -31,12 +33,15 @@ export interface Order {
   merchantName: string;
   products: OrderProductSnapshot[];
   itemCount: number;
+  subtotalIdr: number;
+  discountTotalIdr: number;
   referenceTotalIdr: number;
   totalSavingsIdr: number;
   grandTotalIdr: number;
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
+  expiresAt: string;
 }
 
 export interface OrderCreationInput {

@@ -1,4 +1,3 @@
-import { simulatedDeals } from "../catalog/data/mock-deals";
 import { MAX_CART_LINE_QUANTITY } from "./cart-service";
 import type { CartLine } from "./types";
 
@@ -47,11 +46,10 @@ function sanitizeCartLines(value: unknown): {
       continue;
     }
 
-    const deal = simulatedDeals.find((item) => item.id === entry.productId);
-    const validVariant =
-      entry.variantId === null ||
-      (typeof entry.variantId === "string" &&
-        deal?.variants.some((variant) => variant.id === entry.variantId));
+    const validIdentity = typeof entry.productId === "string" && entry.productId.length > 0 &&
+      typeof entry.outletId === "string" && entry.outletId.length > 0;
+    const validVariant = entry.variantId === null ||
+      (typeof entry.variantId === "string" && entry.variantId.length > 0);
     const validQuantity =
       typeof entry.quantity === "number" &&
       Number.isInteger(entry.quantity) &&
@@ -59,9 +57,7 @@ function sanitizeCartLines(value: unknown): {
       entry.quantity <= MAX_CART_LINE_QUANTITY;
 
     if (
-      !deal ||
-      deal.availability !== "available" ||
-      entry.outletId !== deal.outletId ||
+      !validIdentity ||
       !validVariant ||
       !validQuantity
     ) {
@@ -70,8 +66,8 @@ function sanitizeCartLines(value: unknown): {
     }
 
     const line: CartLine = {
-      productId: deal.id,
-      outletId: deal.outletId,
+      productId: entry.productId as string,
+      outletId: entry.outletId as string,
       variantId: entry.variantId as string | null,
       quantity: entry.quantity as number,
     };

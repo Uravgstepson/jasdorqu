@@ -94,7 +94,7 @@ export function CartPanel({
             </span>
             <h2 className="mt-3 text-base font-black">Keranjang masih kosong</h2>
             <p className="mt-2 text-sm leading-6 text-jq-ink-muted">
-              Pilih deal simulasi untuk menaruh contoh item di sini.
+              Pilih outlet lalu tambahkan penawaran yang tersedia ke keranjang.
             </p>
             <button type="button" onClick={onBrowse} className="jq-button-primary mt-4">
               Jelajahi deal
@@ -115,7 +115,7 @@ export function CartPanel({
                 </p>
               </div>
               <span className="rounded-jq-capsule bg-jq-mint px-3 py-1 text-xs font-black text-jq-brand-dark">
-                {summary.itemCount} item · simulasi
+                {summary.itemCount} item
               </span>
             </div>
 
@@ -134,7 +134,7 @@ export function CartPanel({
                         </p>
                       )}
                       <p className="mt-1 text-xs text-jq-ink-muted">
-                        {formatRupiah(line.unitDealPriceIdr)} / item · harga simulasi
+                        {formatRupiah(line.unitDealPriceIdr)} / item · harga katalog outlet
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
@@ -193,7 +193,7 @@ export function CartPanel({
                 Kosongkan keranjang
               </button>
               <div className="text-right">
-                <p className="text-xs text-jq-ink-muted">Total deal simulasi</p>
+                <p className="text-xs text-jq-ink-muted">Estimasi total katalog</p>
                 <p className="text-lg font-black text-jq-brand-dark">
                   {formatRupiah(summary.dealTotalIdr)}
                 </p>
@@ -221,7 +221,7 @@ export function CartPanel({
             onClick={onContinue}
             className="jq-button-primary w-full"
           >
-            Siapkan ringkasan checkout simulasi
+            Siapkan checkout
           </button>
           <p className="text-center text-xs leading-5 text-jq-ink-muted">
             Ini hanya persiapan ringkasan. Belum ada checkout, pesanan, atau pembayaran.
@@ -274,7 +274,7 @@ function CartHeader() {
     <header className="bg-jq-brand px-jq-page pb-7 pt-7 text-jq-white">
       <p className="text-xs text-[#c8dfcf]">Keranjang lokal</p>
       <h1 className="mt-1 text-3xl font-black tracking-[-0.05em]">
-        Keranjang simulasi
+        Keranjang
       </h1>
       <p className="mt-2 text-sm leading-6 text-[#c8dfcf]">
         Tidak ada pesanan yang dikirim ke merchant dari halaman ini.
@@ -295,7 +295,7 @@ function CheckoutPreparationSummary({
   return (
     <>
       <header className="bg-jq-brand px-jq-page pb-7 pt-7 text-jq-white">
-        <p className="text-xs text-[#c8dfcf]">Persiapan checkout · simulasi</p>
+        <p className="text-xs text-[#c8dfcf]">Persiapan checkout</p>
         <h1 className="mt-1 text-3xl font-black tracking-[-0.05em]">
           Ringkasan pickup
         </h1>
@@ -345,15 +345,15 @@ function CheckoutPreparationSummary({
               <dd className="font-bold text-jq-ink">{summary.itemCount}</dd>
             </div>
             <div className="flex justify-between gap-3 text-jq-ink-muted">
-              <dt>Total harga referensi · simulasi</dt>
+              <dt>Total harga referensi</dt>
               <dd>{formatRupiah(summary.referenceTotalIdr)}</dd>
             </div>
             <div className="flex justify-between gap-3 font-semibold text-jq-brand-dark">
-              <dt>Total penghematan · simulasi</dt>
+              <dt>Total penghematan</dt>
               <dd>{formatRupiah(summary.savingsTotalIdr)}</dd>
             </div>
             <div className="flex justify-between gap-3 border-t border-jq-border pt-3 text-base font-black">
-              <dt>Total harga deal · simulasi</dt>
+              <dt>Estimasi total</dt>
               <dd>{formatRupiah(summary.dealTotalIdr)}</dd>
             </div>
           </dl>

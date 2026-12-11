@@ -18,7 +18,7 @@ import type {
 export function SimulationNotice() {
   return (
     <aside className="mx-jq-page mt-4 rounded-jq-card border border-jq-brand-outline/40 bg-jq-brand-tint px-4 py-3 text-xs leading-5 text-jq-ink">
-      <strong className="font-black">Informasi katalog.</strong> Kartu berlabel simulasi adalah data contoh. Penawaran berlabel aktif berasal dari catatan admin yang disetujui; ketersediaan tidak tersinkron POS dan pembelian penawaran aktif belum dibuka.
+      <strong className="font-black">Info pesanan.</strong> Menu dan harga mengikuti outlet yang dipilih. Harga serta ketersediaan diperiksa ulang server sebelum order disimpan. Pembayaran sungguhan belum tersedia.
     </aside>
   );
 }
@@ -232,7 +232,7 @@ export function FeaturedDeals({
           </h2>
         </div>
         <span className="pb-1 text-[10px] font-bold text-jq-ink-muted">
-          Semua data simulasi
+          Khusus outlet pilihan
         </span>
       </div>
       <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:none]">
@@ -259,9 +259,9 @@ export function ProductGrid({
   if (deals.length === 0) {
     return (
       <div className="rounded-jq-card-large border border-dashed border-jq-border bg-jq-white p-6 text-center">
-        <p className="font-bold">Belum ada deal contoh yang cocok</p>
+        <p className="font-bold">Belum ada penawaran untuk outlet ini</p>
         <p className="mt-2 text-sm leading-6 text-jq-ink-muted">
-          Coba kata pencarian atau kategori lain. Katalog ini seluruhnya simulasi lokal.
+          Coba kata pencarian atau kategori lain, atau pilih outlet lain yang menerima pesanan.
         </p>
       </div>
     );
@@ -376,7 +376,7 @@ export function ProductDetailDialog({
 
         {deal.variants.length > 0 && (
           <fieldset className="mt-4">
-            <legend className="mb-2 text-sm font-bold">Pilihan contoh</legend>
+            <legend className="mb-2 text-sm font-bold">Pilihan varian</legend>
             <div className="grid grid-cols-2 gap-2">
               {deal.variants.map((variant: DealVariant) => (
                 <label
@@ -405,9 +405,7 @@ export function ProductDetailDialog({
                 </label>
               ))}
             </div>
-            <p className="mt-2 text-xs text-jq-ink-muted">
-              Opsi ini hanya contoh untuk simulasi, bukan opsi merchant nyata.
-            </p>
+            {deal.simulation && <p className="mt-2 text-xs text-jq-ink-muted">Varian ini hanya contoh simulasi.</p>}
           </fieldset>
         )}
 
@@ -441,9 +439,9 @@ export function ProductDetailDialog({
           </div>
         </div>
 
-        {!deal.simulation ? (
+        {deal.simulation ? (
           <p className="mt-4 rounded-jq-card border border-jq-border bg-jq-white p-3 text-sm font-semibold text-jq-ink-muted">
-            Penawaran tercatat aktif, tetapi checkout aman belum tersedia untuk data database. Belum ada pesanan yang dibuat.
+            Deal contoh hanya untuk pratinjau. Checkout tersedia untuk penawaran merchant yang tersimpan di database.
           </p>
         ) : unavailable ? (
           <p className="mt-4 rounded-jq-card border border-[#e8c5bd] bg-[#f7dfd9] p-3 text-sm font-semibold text-[#8a3227]">
@@ -456,7 +454,7 @@ export function ProductDetailDialog({
             onClick={addSelection}
             className="jq-button-primary mt-4 w-full"
           >
-            Tambah {quantity} ke keranjang simulasi · {formatRupiah(dealPrice * quantity)}
+            Tambah {quantity} ke keranjang · {formatRupiah(dealPrice * quantity)}
           </button>
         )}
       </section>

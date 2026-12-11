@@ -35,7 +35,7 @@ export async function createPaymentAttempt(
   provider: PaymentProvider,
   now = new Date(),
 ): Promise<CreatePaymentAttemptResult> {
-  const errors = validateOrderForPayment(order);
+  const errors = validateOrderForPayment(order, now);
   if (errors.length > 0) return { payment: null, transaction: null, reused: false, errors };
 
   const orderAttempts = existingPayments.filter((payment) => payment.orderId === order.id);
@@ -158,6 +158,9 @@ export function applyVerifiedWebhookEvent(
   }
   const occurredAt = Date.parse(event.occurredAt);
   if (Number.isNaN(occurredAt)) return reject("Waktu event provider tidak valid.");
+  if (Date.parse(order.expiresAt) <= occurredAt || Date.parse(order.expiresAt) <= now.getTime()) {
+    return reject("Order sudah kedaluwarsa dan tidak dapat dibayar.");
+  }
   if (event.outcome === "paid" && occurredAt > Date.parse(payment.expiresAt)) {
     return reject("Pembayaran kedaluwarsa tidak dapat ditandai paid tanpa rekonsiliasi provider.");
   }
