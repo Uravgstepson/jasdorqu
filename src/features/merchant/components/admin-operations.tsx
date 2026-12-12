@@ -91,6 +91,7 @@ function FormFields({ kind, rows }: { kind: Kind; rows: Record<Kind, Row[]> }) {
 
 export default function AdminOperations() {
   const [authenticated, setAuthenticated] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
   const [password, setPassword] = useState("");
   const [kind, setKind] = useState<Kind>("merchants");
   const [query, setQuery] = useState("");
@@ -108,11 +109,11 @@ export default function AdminOperations() {
       setRows(Object.fromEntries(pairs) as Record<Kind,Row[]>);
     } finally { setLoading(false); }
   }, []);
-  useEffect(() => { void fetch("/api/admin/session").then((r)=>r.json()).then((v)=>setAuthenticated(v.authenticated)); }, []);
+  useEffect(() => { void fetch("/api/admin/session").then((r)=>r.json()).then((v)=>{setAuthenticated(v.authenticated);setPreviewMode(v.previewMode===true);}); }, []);
   useEffect(() => { if(authenticated) void load().catch((e:unknown)=>setNotice(e instanceof Error?e.message:"Gagal memuat.")); },[authenticated,load]);
   useEffect(() => { const refresh=()=>void load();window.addEventListener("jq-admin-refresh",refresh);return()=>window.removeEventListener("jq-admin-refresh",refresh); },[load]);
 
-  async function login(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); const res=await fetch("/api/admin/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})}); const json=await res.json(); if(!res.ok){setNotice(json.error);return;} setAuthenticated(true);setPassword(""); }
+  async function login(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); const res=await fetch("/api/admin/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})}); const json=await res.json(); if(!res.ok){setNotice(json.error);return;} setAuthenticated(true);setPreviewMode(json.previewMode===true);setPassword(""); }
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data:Record<string,unknown>=Object.fromEntries(new FormData(event.currentTarget).entries());
     if(kind==="products") data.variants=String(data.variants||"").split(",").filter(Boolean).map((s)=>{const [label,price]=s.split(":");return{label:label?.trim(),referencePriceIdr:Number(price)};});
@@ -143,7 +144,7 @@ export default function AdminOperations() {
 
   if(!authenticated) return <main className="jq-admin-shell"><section className="jq-admin-login"><Link href="/" className="text-sm font-bold text-jq-brand">← Kembali ke katalog</Link><p className="mt-8 text-xs font-black uppercase tracking-widest text-jq-brand">JasdorQU · Internal</p><h1 className="mt-2 text-3xl font-black">Operasi merchant</h1><p className="mt-3 text-sm leading-6 text-jq-ink-muted">Masuk memakai kredensial admin dari environment server.</p><form onSubmit={login} className="mt-6 space-y-4"><label className="jq-admin-field"><span>Kata sandi admin</span><input type="password" value={password} onChange={(e)=>setPassword(e.target.value)} autoComplete="current-password" required/></label><button className="jq-button-primary w-full">Masuk</button></form>{notice&&<p role="alert" className="mt-4 text-sm text-jq-danger">{notice}</p>}</section></main>;
 
-  return <main className="jq-admin-shell"><div className="mx-auto max-w-7xl px-4 py-6 sm:px-8"><header className="flex flex-wrap items-start justify-between gap-4"><div><Link href="/" className="text-sm font-bold text-jq-brand">← Katalog pelanggan</Link><p className="mt-5 text-xs font-black uppercase tracking-widest text-jq-brand">JasdorQU · Internal</p><h1 className="mt-1 text-3xl font-black">Merchant operations</h1><p className="mt-2 text-sm text-jq-ink-muted">JasdorQU adalah platform pihak ketiga; catatan operasional bukan kontrol atas merchant.</p></div><button onClick={logout} className="jq-button-secondary">Keluar</button></header>
+  return <main className="jq-admin-shell"><div className="mx-auto max-w-7xl px-4 py-6 sm:px-8">{previewMode&&<p role="status" className="mb-4 rounded-xl border border-[#d6b780] bg-[#fff4dd] p-3 text-sm font-bold text-[#704300]">DEVELOPMENT PREVIEW · Semua perubahan dashboard hanya berada di memori proses dan tidak menyentuh database.</p>}<header className="flex flex-wrap items-start justify-between gap-4"><div><Link href="/" className="text-sm font-bold text-jq-brand">← Katalog pelanggan</Link><p className="mt-5 text-xs font-black uppercase tracking-widest text-jq-brand">JasdorQU · {previewMode?"DEMO":"Internal"}</p><h1 className="mt-1 text-3xl font-black">Merchant operations</h1><p className="mt-2 text-sm text-jq-ink-muted">JasdorQU adalah platform pihak ketiga; catatan operasional bukan kontrol atas merchant.</p></div><button onClick={logout} className="jq-button-secondary">Keluar</button></header>
   <div className="mt-6 grid gap-3 sm:grid-cols-3"><div className="jq-admin-stat"><span>Merchant aktif</span><strong>{rows.merchants.filter((r)=>r.status==="active"&&!r.archived_at).length}</strong></div><div className="jq-admin-stat"><span>Deal menunggu persetujuan</span><strong>{rows.deals.filter((r)=>r.approval_status==="pending").length}</strong></div><div className="jq-admin-stat"><span>Gross margin / penghematan deal (satuan)</span><strong className="text-base">Rp{grossMargin.toLocaleString("id-ID")} / Rp{customerSavings.toLocaleString("id-ID")}</strong><small>Gross margin belum dikurangi payment gateway dan biaya operasional.</small></div></div>
   <div className="mt-6 flex gap-2 overflow-x-auto pb-2">{sections.map((s)=><button key={s.id} onClick={()=>setKind(s.id)} className={`jq-admin-tab ${kind===s.id?"is-active":""}`}>{s.label}<span>{rows[s.id].length}</span></button>)}</div>
   {notice&&<p role="status" className="mt-3 rounded-xl bg-jq-brand-tint p-3 text-sm">{notice}</p>}
@@ -160,5 +161,5 @@ export default function AdminOperations() {
   {kind==="deals"&&row.approval_status==="approved"&&row.status==="active"&&<button onClick={()=>void mutate(row,"pause")} className="min-h-11 rounded-full border border-jq-border px-4 text-sm font-bold">Jeda deal</button>}
   {kind==="products"&&<ProductEditor row={row} onSave={(data)=>void saveEdit(row,data)}/>}
   </article>)}</div></section>
-  <section className="jq-admin-card"><h2 className="text-lg font-black">Tambah {sections.find((s)=>s.id===kind)?.label}</h2><p className="mt-1 text-xs leading-5 text-jq-ink-muted">Data disimpan ke database; catatan internal hanya tersedia pada API admin.</p><form onSubmit={create} className="mt-4 grid gap-3 sm:grid-cols-2"><FormFields kind={kind} rows={rows}/>{kind!=="activity"&&<button className="jq-button-primary jq-admin-wide mt-1">Simpan catatan</button>}</form></section></div></div></main>;
+  <section className="jq-admin-card"><h2 className="text-lg font-black">Tambah {sections.find((s)=>s.id===kind)?.label}</h2><p className="mt-1 text-xs leading-5 text-jq-ink-muted">{previewMode?"Data hanya tersimpan sementara di preview store.":"Data disimpan ke database; catatan internal hanya tersedia pada API admin."}</p><form onSubmit={create} className="mt-4 grid gap-3 sm:grid-cols-2"><FormFields kind={kind} rows={rows}/>{kind!=="activity"&&<button className="jq-button-primary jq-admin-wide mt-1">Simpan catatan</button>}</form></section></div></div></main>;
 }

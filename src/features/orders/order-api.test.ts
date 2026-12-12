@@ -69,6 +69,9 @@ const order: Order = {
   discountTotalIdr: 10000,
   referenceTotalIdr: 40000,
   totalSavingsIdr: 10000,
+  merchantGoodsAmountIdr: 30000,
+  serviceFeeIdr: 0,
+  additionalFeeIdr: 0,
   grandTotalIdr: 30000,
   status: "pending_payment",
   createdAt: "2026-12-11T00:00:00.000Z",
@@ -80,8 +83,10 @@ function payment(status: PaymentRecord["status"]): PaymentRecord {
   return {
     id: "payment-test", orderId: order.id, provider: "mock", providerReference: "MOCK-TEST",
     amountIdr: 30000, currency: "IDR", method: "qris", status,
+    gatewayFeeIdr: 0,
     createdAt: "2026-12-11T00:00:00.000Z", expiresAt: "2026-12-11T00:30:00.000Z",
     paidAt: null, updatedAt: "2026-12-11T00:00:00.000Z", refundedAmountIdr: 0,
+    checkoutUrl: null, instructions: [],
   };
 }
 

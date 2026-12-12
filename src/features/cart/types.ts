@@ -3,6 +3,8 @@ export interface CartLine {
   outletId: string;
   variantId: string | null;
   quantity: number;
+  customizations?: Record<string, string>;
+  isPreview?: boolean;
 }
 
 export type CartSelection = CartLine;

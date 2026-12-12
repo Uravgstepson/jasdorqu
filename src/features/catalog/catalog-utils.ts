@@ -3,6 +3,7 @@ import type {
   DealVariant,
   SimulatedDeal,
 } from "./types";
+import type { CartLine } from "../cart/types";
 
 const currencyFormatter = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
@@ -15,15 +16,41 @@ export function formatRupiah(amountIdr: number): string {
 export function getReferencePrice(
   deal: SimulatedDeal,
   variant?: DealVariant,
+  customizations?: CartLine["customizations"],
 ): number {
-  return deal.referencePriceIdr + (variant?.priceAdjustmentIdr ?? 0);
+  return deal.referencePriceIdr + (variant?.priceAdjustmentIdr ?? 0) +
+    getCustomizationAdjustment(deal, customizations);
 }
 
 export function getDealPrice(
   deal: SimulatedDeal,
   variant?: DealVariant,
+  customizations?: CartLine["customizations"],
 ): number {
-  return deal.dealPriceIdr + (variant?.priceAdjustmentIdr ?? 0);
+  return deal.dealPriceIdr + (variant?.priceAdjustmentIdr ?? 0) +
+    getCustomizationAdjustment(deal, customizations);
+}
+
+export function getCustomizationAdjustment(
+  deal: SimulatedDeal,
+  selection?: CartLine["customizations"],
+): number {
+  if (!selection) return 0;
+  return (deal.customizationGroups ?? []).reduce((total, group) => {
+    const choice = group.choices.find((item) => item.id === selection[group.id]);
+    return total + (choice?.priceAdjustmentIdr ?? 0);
+  }, 0);
+}
+
+export function getCustomizationLabels(
+  deal: SimulatedDeal,
+  selection?: CartLine["customizations"],
+): string[] {
+  if (!selection) return [];
+  return (deal.customizationGroups ?? []).flatMap((group) => {
+    const choice = group.choices.find((item) => item.id === selection[group.id]);
+    return choice ? [`${group.label}: ${choice.label}`] : [];
+  });
 }
 
 export function getDealSavings(deal: SimulatedDeal): {

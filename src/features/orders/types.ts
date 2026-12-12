@@ -37,6 +37,9 @@ export interface Order {
   discountTotalIdr: number;
   referenceTotalIdr: number;
   totalSavingsIdr: number;
+  merchantGoodsAmountIdr: number;
+  serviceFeeIdr: number;
+  additionalFeeIdr: number;
   grandTotalIdr: number;
   status: OrderStatus;
   createdAt: string;

@@ -11,7 +11,9 @@ interface PaymentPanelProps {
   storageAvailable: boolean;
   isCreating: boolean;
   notice: string;
+  previewMode?: boolean;
   onCreateAttempt: (method: PaymentMethod) => void;
+  onSimulatePayment?: (outcome: "paid" | "failed" | "expired") => void;
   onStartNewCheckout: () => void;
 }
 
@@ -26,6 +28,8 @@ const statusLabels: Record<PaymentRecord["status"], string> = {
   paid: "Dibayar terverifikasi",
   failed: "Pembayaran gagal",
   expired: "Kedaluwarsa",
+  cancelled: "Dibatalkan",
+  refund_pending: "Refund diproses",
   refunded: "Dikembalikan",
   partially_refunded: "Dikembalikan sebagian",
 };
@@ -40,6 +44,16 @@ const transactionLabels: Record<PaymentTransactionRecord["type"], string> = {
   webhook_rejected: "Webhook ditolak",
 };
 
+function safeCheckoutUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function PaymentPanel(props: PaymentPanelProps) {
   const [method, setMethod] = useState<PaymentMethod>("qris");
   const orderPayments = useMemo(
@@ -51,14 +65,21 @@ export function PaymentPanel(props: PaymentPanelProps) {
     [props.transactions, props.order.id],
   );
   const latestPayment = orderPayments[0];
+  const checkoutUrl = safeCheckoutUrl(latestPayment?.checkoutUrl ?? null);
 
   return (
     <section className="rounded-jq-card-large border border-jq-border bg-jq-white p-5 shadow-sm">
-      <p className="text-xs font-bold uppercase tracking-[0.12em] text-jq-ink-muted">Payment lifecycle · simulasi</p>
+      <p className="text-xs font-bold uppercase tracking-[0.12em] text-jq-ink-muted">Payment lifecycle · server</p>
       <h2 className="mt-1 text-lg font-black">Pembayaran</h2>
-      <p className="mt-2 text-sm leading-6 text-jq-ink-muted">Nominal diambil dari snapshot order tersimpan: <strong className="text-jq-ink">{formatRupiah(props.order.grandTotalIdr)}</strong>. Belum ada transaksi uang sungguhan.</p>
+      <p className="mt-2 text-sm leading-6 text-jq-ink-muted">Tagihan diambil dari snapshot server. Belum ada transaksi uang sungguhan.</p>
+      <dl className="mt-3 space-y-1 text-sm">
+        <div className="flex justify-between gap-3"><dt className="text-jq-ink-muted">Subtotal barang</dt><dd>{formatRupiah(props.order.merchantGoodsAmountIdr)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-jq-ink-muted">Service fee JasdorQU</dt><dd>{formatRupiah(props.order.serviceFeeIdr)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-jq-ink-muted">Biaya tambahan</dt><dd>{formatRupiah(props.order.additionalFeeIdr)}</dd></div>
+        <div className="flex justify-between gap-3 border-t border-jq-border pt-2 font-black"><dt>Total pembayaran</dt><dd>{formatRupiah(props.order.grandTotalIdr)}</dd></div>
+      </dl>
 
-      {!props.storageAvailable && <p role="status" className="mt-3 text-sm text-[#8a3227]">Penyimpanan payment lokal tidak tersedia.</p>}
+      {!props.storageAvailable && <p role="status" className="mt-3 text-sm text-[#8a3227]">Layanan payment server belum tersedia.</p>}
       {!props.isReady ? (
         <p className="mt-4 text-sm text-jq-ink-muted" aria-live="polite">Memuat catatan payment lokal…</p>
       ) : latestPayment ? (
@@ -69,15 +90,28 @@ export function PaymentPanel(props: PaymentPanelProps) {
           </div>
           <dl className="mt-3 space-y-1.5 text-xs leading-5 text-jq-ink-muted">
             <div className="flex justify-between gap-3"><dt>Payment ID</dt><dd className="break-all text-right font-mono">{latestPayment.id}</dd></div>
-            <div className="flex justify-between gap-3"><dt>Referensi mock provider</dt><dd className="break-all text-right font-mono">{latestPayment.providerReference}</dd></div>
+            <div className="flex justify-between gap-3"><dt>Provider</dt><dd className="text-right font-mono">{latestPayment.provider.toUpperCase()}</dd></div>
+            <div className="flex justify-between gap-3"><dt>Referensi provider</dt><dd className="break-all text-right font-mono">{latestPayment.providerReference ?? "Menunggu provider"}</dd></div>
             <div className="flex justify-between gap-3"><dt>Dibuat</dt><dd className="text-right">{formatDate(latestPayment.createdAt)}</dd></div>
             <div className="flex justify-between gap-3"><dt>Kedaluwarsa</dt><dd className="text-right">{formatDate(latestPayment.expiresAt)}</dd></div>
             <div className="flex justify-between gap-3"><dt>Nominal</dt><dd className="text-right font-bold text-jq-ink">{formatRupiah(latestPayment.amountIdr)}</dd></div>
+            <div className="flex justify-between gap-3"><dt>Biaya gateway</dt><dd className="text-right">{formatRupiah(latestPayment.gatewayFeeIdr)}</dd></div>
+            {latestPayment.refundedAmountIdr > 0 && <div className="flex justify-between gap-3"><dt>Refund tercatat</dt><dd className="text-right">{formatRupiah(latestPayment.refundedAmountIdr)}</dd></div>}
           </dl>
+          {checkoutUrl && (
+            <a href={checkoutUrl} target="_blank" rel="noopener noreferrer" className="jq-button-primary mt-3 block text-center">
+              Lanjutkan ke pembayaran provider
+            </a>
+          )}
+          {latestPayment.instructions.length > 0 && (
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-xs leading-5 text-jq-ink-muted">
+              {latestPayment.instructions.map((instruction, index) => <li key={`${index}:${instruction}`}>{instruction}</li>)}
+            </ul>
+          )}
           <p role="status" className="mt-3 text-xs leading-5 text-jq-ink-muted">
-            Status tetap menunggu sampai server menerima konfirmasi provider. Jam perangkat tidak mengubah expiry. Kode QR dan nomor virtual account tidak dibuat oleh mock provider ini.
+            Status hanya berubah setelah server memverifikasi webhook provider. Jam perangkat tidak mengubah expiry. Provider mock tidak menghasilkan instruksi pembayaran.
           </p>
-          {(latestPayment.status === "failed" || latestPayment.status === "expired") && (
+          {(latestPayment.status === "failed" || latestPayment.status === "expired" || latestPayment.status === "cancelled") && (
             <button type="button" onClick={props.onStartNewCheckout} className="mt-3 min-h-11 rounded-jq-capsule border border-jq-border px-4 text-sm font-bold">
               Mulai checkout baru
             </button>
@@ -88,21 +122,32 @@ export function PaymentPanel(props: PaymentPanelProps) {
       ) : (
         <div className="mt-4 space-y-3">
           <label htmlFor="payment-method" className="block text-sm font-bold">
-            Metode simulasi
+            Metode pembayaran
             <select id="payment-method" value={method} onChange={(event) => setMethod(event.target.value as PaymentMethod)} className="mt-2 min-h-12 w-full rounded-jq-card border border-jq-border bg-jq-cream px-3 font-normal">
-              <option value="qris">QRIS · simulasi</option>
-              <option value="virtual_account">Virtual account · simulasi</option>
-              <option value="ewallet">E-wallet · simulasi</option>
+              <option value="qris">QRIS</option>
+              <option value="virtual_account">Virtual account</option>
+              <option value="ewallet">E-wallet</option>
             </select>
           </label>
           <button type="button" disabled={props.isCreating || !props.storageAvailable} onClick={() => props.onCreateAttempt(method)} className="jq-button-primary w-full disabled:opacity-60">
-            {props.isCreating ? "Membuat payment simulasi…" : "Buat payment attempt simulasi"}
+            {props.isCreating ? "Membuat payment…" : "Buat payment attempt"}
           </button>
-          <p className="text-xs leading-5 text-jq-ink-muted">Mock provider hanya membuat catatan pending. Tidak menghasilkan QR, VA, deep link, atau instruksi untuk membayar.</p>
+          <p className="text-xs leading-5 text-jq-ink-muted">Provider aktif mengikuti konfigurasi server. Mock hanya membuat catatan pending dan tidak menerima uang.</p>
         </div>
       )}
 
       {props.notice && <p role="status" className="mt-3 rounded-jq-card border border-jq-brand-outline bg-jq-brand-tint p-3 text-sm text-jq-brand-dark">{props.notice}</p>}
+
+      {props.previewMode && latestPayment?.status === "pending" && props.onSimulatePayment && (
+        <div className="mt-4 rounded-jq-card border border-[#d6b780] bg-[#fff4dd] p-3">
+          <p className="text-xs font-black uppercase tracking-wide text-[#704300]">Simulasi DEMO · tanpa uang sungguhan</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => props.onSimulatePayment?.("paid")} className="min-h-11 rounded-jq-capsule bg-jq-brand px-4 text-sm font-bold text-white">Simulasikan berhasil</button>
+            <button type="button" onClick={() => props.onSimulatePayment?.("failed")} className="min-h-11 rounded-jq-capsule border border-jq-border px-4 text-sm font-bold">Gagal</button>
+            <button type="button" onClick={() => props.onSimulatePayment?.("expired")} className="min-h-11 rounded-jq-capsule border border-jq-border px-4 text-sm font-bold">Kedaluwarsa</button>
+          </div>
+        </div>
+      )}
 
       {orderTransactions.length > 0 && (
         <div className="mt-5 border-t border-jq-border pt-4">

@@ -15,10 +15,14 @@ import type {
   SimulatedDeal,
 } from "../types";
 
-export function SimulationNotice() {
+export function SimulationNotice({ previewMode = false }: { previewMode?: boolean }) {
   return (
     <aside className="mx-jq-page mt-4 rounded-jq-card border border-jq-brand-outline/40 bg-jq-brand-tint px-4 py-3 text-xs leading-5 text-jq-ink">
-      <strong className="font-black">Info pesanan.</strong> Menu dan harga mengikuti outlet yang dipilih. Harga serta ketersediaan diperiksa ulang server sebelum order disimpan. Pembayaran sungguhan belum tersedia.
+      {previewMode ? (
+        <><strong className="font-black">DEVELOPMENT PREVIEW · DATA DEMO.</strong> Checkout dan pembayaran disimulasikan; tidak ada transaksi uang, notifikasi WhatsApp, atau perubahan database produksi.</>
+      ) : (
+        <><strong className="font-black">Info pesanan.</strong> Menu dan harga mengikuti outlet yang dipilih. Harga serta ketersediaan diperiksa ulang server sebelum order disimpan. Pembayaran sungguhan belum tersedia.</>
+      )}
     </aside>
   );
 }
@@ -186,7 +190,7 @@ function ProductCard({
       <div className="flex flex-1 flex-col pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="rounded-jq-capsule bg-jq-cream px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.08em] text-jq-brand-dark">
-            Deal simulasi
+            {deal.simulation ? "Produk DEMO" : "Deal merchant"}
           </span>
           <AvailabilityBadge deal={deal} />
         </div>
@@ -278,10 +282,12 @@ export function ProductGrid({
 
 export function ProductDetailDialog({
   deal,
+  allowSimulationCheckout = false,
   onClose,
   onAddToCart,
 }: {
   deal: SimulatedDeal;
+  allowSimulationCheckout?: boolean;
   onClose: () => void;
   onAddToCart: (selection: CartSelection) => boolean;
 }) {
@@ -289,15 +295,19 @@ export function ProductDetailDialog({
     deal.variants[0]?.id ?? null,
   );
   const [quantity, setQuantity] = useState(1);
+  const [selectedCustomizations, setSelectedCustomizations] = useState<Record<string, string>>(
+    () => Object.fromEntries((deal.customizationGroups ?? []).map((group) => [group.id, group.choices[0]?.id ?? ""])),
+  );
   const selectedVariant = deal.variants.find(
     (variant) => variant.id === selectedVariantId,
   );
   const unavailable = deal.availability !== "available";
-  const dealPrice = getDealPrice(deal, selectedVariant);
-  const referencePrice = getReferencePrice(deal, selectedVariant);
+  const dealPrice = getDealPrice(deal, selectedVariant, selectedCustomizations);
+  const referencePrice = getReferencePrice(deal, selectedVariant, selectedCustomizations);
   const savingsAmount = Math.max(0, referencePrice - dealPrice);
   const savingsPercentage =
     referencePrice > 0 ? Math.round((savingsAmount / referencePrice) * 100) : 0;
+  const maxQuantity = Math.min(99, deal.stockQuantity ?? 99);
 
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
@@ -316,6 +326,7 @@ export function ProductDetailDialog({
       outletId: deal.outletId,
       variantId: selectedVariantId,
       quantity,
+      customizations: selectedCustomizations,
     });
     if (added) onClose();
   };
@@ -409,10 +420,37 @@ export function ProductDetailDialog({
           </fieldset>
         )}
 
+        {(deal.customizationGroups ?? []).map((group) => (
+          <fieldset key={group.id} className="mt-4">
+            <legend className="mb-2 text-sm font-bold">{group.label}</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {group.choices.map((choice) => (
+                <label key={choice.id} className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-jq-card border px-3 text-sm font-semibold ${
+                  selectedCustomizations[group.id] === choice.id
+                    ? "border-jq-brand bg-jq-mint text-jq-brand-dark"
+                    : "border-jq-border bg-jq-white"
+                }`}>
+                  <input
+                    type="radio"
+                    name={`customization-${group.id}`}
+                    value={choice.id}
+                    checked={selectedCustomizations[group.id] === choice.id}
+                    onChange={() => setSelectedCustomizations((current) => ({ ...current, [group.id]: choice.id }))}
+                    disabled={unavailable}
+                    className="accent-[#006241]"
+                  />
+                  <span className="flex-1">{choice.label}</span>
+                  {choice.priceAdjustmentIdr > 0 && <span className="text-xs text-jq-ink-muted">+{formatRupiah(choice.priceAdjustmentIdr)}</span>}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+
         <div className="mt-4 flex items-center justify-between rounded-jq-card border border-jq-border bg-jq-white p-3">
           <span>
             <span className="block text-sm font-bold">Jumlah</span>
-            <span className="text-xs text-jq-ink-muted">1–99 item</span>
+            <span className="text-xs text-jq-ink-muted">{deal.stockQuantity === null || deal.stockQuantity === undefined ? "1–99 item" : `Stok simulasi: ${deal.stockQuantity}`}</span>
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -430,7 +468,7 @@ export function ProductDetailDialog({
             <button
               type="button"
               onClick={() => setQuantity((current) => Math.min(99, current + 1))}
-              disabled={quantity >= 99 || unavailable}
+              disabled={quantity >= maxQuantity || unavailable}
               className="min-h-11 min-w-11 rounded-jq-capsule border border-jq-border font-bold disabled:opacity-40"
               aria-label="Tambah jumlah"
             >
@@ -439,7 +477,7 @@ export function ProductDetailDialog({
           </div>
         </div>
 
-        {deal.simulation ? (
+        {deal.simulation && !allowSimulationCheckout ? (
           <p className="mt-4 rounded-jq-card border border-jq-border bg-jq-white p-3 text-sm font-semibold text-jq-ink-muted">
             Deal contoh hanya untuk pratinjau. Checkout tersedia untuk penawaran merchant yang tersimpan di database.
           </p>

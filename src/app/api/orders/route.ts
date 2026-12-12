@@ -1,6 +1,8 @@
 import { getDatabase } from "../../../features/merchant/server/database";
 import { getGuestSession, verifyOrderQuote } from "../../../features/orders/server/guest-session";
 import { createOrderFromQuote, loadGuestOrders, type SignedOrderQuote } from "../../../features/orders/server/order-service";
+import { createPreviewOrder, getPreviewSessionId, loadPreviewOrders } from "../../../features/preview/server/preview-store";
+import { isPreviewModeEnabled } from "../../../features/preview/server/preview-mode";
 
 export const runtime = "nodejs";
 const MAX_BODY_BYTES = 16_384;
@@ -13,6 +15,10 @@ function sameOrigin(request: Request) {
 
 export async function GET() {
   try {
+    if (isPreviewModeEnabled()) {
+      const sessionId = await getPreviewSessionId();
+      return Response.json({ orders: loadPreviewOrders(sessionId), available: true, previewMode: true }, { headers: { "Cache-Control": "no-store" } });
+    }
     const guestSessionId = await getGuestSession(false);
     if (!guestSessionId) return Response.json({ orders: [], available: true }, { headers: { "Cache-Control": "no-store" } });
     const orders = await loadGuestOrders(getDatabase(), guestSessionId);
@@ -35,6 +41,15 @@ export async function POST(request: Request) {
   }
 
   try {
+    if (isPreviewModeEnabled()) {
+      const sessionId = await getPreviewSessionId();
+      const result = createPreviewOrder(sessionId, input.quoteToken, input.idempotencyKey);
+      if (!result.ok) return Response.json({ error: result.error }, { status: 409, headers: { "Cache-Control": "no-store" } });
+      return Response.json({ order: result.order, replayed: result.replayed, previewMode: true }, {
+        status: result.replayed ? 200 : 201,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     const guestSessionId = await getGuestSession(false);
     if (!guestSessionId) return Response.json({ error: "Sesi checkout tidak ditemukan. Ulangi checkout." }, { status: 401 });
     const quote = verifyOrderQuote<SignedOrderQuote>(input.quoteToken);

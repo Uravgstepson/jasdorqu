@@ -1,12 +1,15 @@
 import { createAdminSession, isAdminSessionValid, verifyAdminPassword, clearAdminSession } from "../../../../features/merchant/server/session";
+import { isPreviewModeEnabled } from "../../../../features/preview/server/preview-mode";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  return Response.json({ authenticated: await isAdminSessionValid() });
+  const previewMode = isPreviewModeEnabled();
+  return Response.json({ authenticated: previewMode || await isAdminSessionValid(), previewMode });
 }
 
 export async function POST(request: Request) {
+  if (isPreviewModeEnabled()) return Response.json({ authenticated: true, previewMode: true });
   try {
     const { password } = await request.json() as { password?: unknown };
     if (typeof password !== "string" || password.length > 256 || !verifyAdminPassword(password)) {
@@ -20,6 +23,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE() {
+  if (isPreviewModeEnabled()) return Response.json({ authenticated: false, previewMode: true });
   await clearAdminSession();
   return Response.json({ authenticated: false });
 }

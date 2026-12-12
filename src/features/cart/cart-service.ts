@@ -7,7 +7,11 @@ export const MINIMUM_CART_ITEMS = 2;
 export const MAX_CART_LINE_QUANTITY = 99;
 
 export function getCartLineKey(line: CartLine): string {
-  return `${line.productId}:${line.variantId ?? "default"}`;
+  const customizationKey = Object.entries(line.customizations ?? {})
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([groupId, choiceId]) => `${groupId}=${choiceId}`)
+    .join("&");
+  return `${line.productId}:${line.variantId ?? "default"}:${customizationKey}`;
 }
 
 export function setCartLineQuantity(
@@ -55,8 +59,8 @@ export function summarizeCart(
     if (!deal) return [];
 
     const variant = deal.variants.find((item) => item.id === line.variantId);
-    const unitDealPriceIdr = getDealPrice(deal, variant);
-    const unitReferencePriceIdr = getReferencePrice(deal, variant);
+    const unitDealPriceIdr = getDealPrice(deal, variant, line.customizations);
+    const unitReferencePriceIdr = getReferencePrice(deal, variant, line.customizations);
     const dealSubtotalIdr = unitDealPriceIdr * line.quantity;
     const referenceSubtotalIdr = unitReferencePriceIdr * line.quantity;
 
@@ -64,7 +68,13 @@ export function summarizeCart(
       {
         ...line,
         name: deal.name,
-        variantLabel: variant?.label ?? null,
+        variantLabel: [
+          variant?.label,
+          ...((deal.customizationGroups ?? []).flatMap((group) => {
+            const choice = group.choices.find((item) => item.id === line.customizations?.[group.id]);
+            return choice ? [`${group.label}: ${choice.label}`] : [];
+          })),
+        ].filter(Boolean).join(" · ") || null,
         unitDealPriceIdr,
         unitReferencePriceIdr,
         dealSubtotalIdr,
@@ -129,8 +139,14 @@ export function validateCartForCheckout(
       !Number.isInteger(line.quantity) ||
       line.quantity < 1 ||
       line.quantity > MAX_CART_LINE_QUANTITY ||
+      (deal.stockQuantity !== null && deal.stockQuantity !== undefined &&
+        lines.filter((item) => item.productId === deal.id).reduce((sum, item) => sum + item.quantity, 0) > deal.stockQuantity) ||
+      (deal.variants.length > 0 && line.variantId === null) ||
       (line.variantId !== null &&
-        !deal.variants.some((variant) => variant.id === line.variantId))
+        !deal.variants.some((variant) => variant.id === line.variantId)) ||
+      Object.entries(line.customizations ?? {}).some(([groupId, choiceId]) =>
+        !deal.customizationGroups?.some((group) =>
+          group.id === groupId && group.choices.some((choice) => choice.id === choiceId)))
     );
   });
 

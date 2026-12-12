@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --conditions=react-server --test src/features/merchant/validation.test.ts src/features/orders/order-api.test.ts src/features/outlets/outlet-utils.test.ts",
+    "test": "tsx --conditions=react-server --test src/features/merchant/validation.test.ts src/features/orders/order-api.test.ts src/features/outlets/outlet-utils.test.ts src/features/payments/payment-service.test.ts src/features/preview/preview-mode.test.ts",
     "test:db": "tsx --conditions=react-server scripts/db-integration-test.ts",
     "db:migrate": "node --experimental-strip-types scripts/db-migrate.ts",
     "db:migrate:status": "node --experimental-strip-types scripts/db-migrate.ts --status"

@@ -17,6 +17,7 @@ import {
   removeCartLine,
   setCartLineQuantity,
   summarizeCart,
+  getCartLineKey,
   validateCartForCheckout,
 } from "../features/cart/cart-service";
 import { localCartRepository } from "../features/cart/cart-repository";
@@ -24,15 +25,13 @@ import type { CartLine, CartSelection } from "../features/cart/types";
 import type { CartSummary } from "../features/cart/types";
 import type {
   CatalogFilter,
+  DealCustomizationGroup,
   SimulatedDeal,
 } from "../features/catalog/types";
 import { CheckoutPanel, type CheckoutStep } from "../features/orders/components/checkout-panel";
 import { OrderHistoryPanel } from "../features/orders/components/order-history-panel";
 import { validateOrderInput } from "../features/orders/order-validation";
 import type { Order } from "../features/orders/types";
-import { createPaymentAttempt } from "../features/payments/payment-service";
-import { localPaymentRepository } from "../features/payments/payment-storage";
-import { mockPaymentProvider } from "../features/payments/providers/mock-payment-provider";
 import type { PaymentMethod, PaymentRecord, PaymentTransactionRecord } from "../features/payments/types";
 import { OutletSelectionPanel } from "../features/outlets/components/outlet-selection-panel";
 import { cartNeedsOutletSwitchConfirmation, filterDealsByOutlet, isOutletOrderable } from "../features/outlets/outlet-utils";
@@ -48,6 +47,24 @@ const allNavItems = [...navItems, { id: "Riwayat", icon: "◷" }] as const;
 
 type MainTab = (typeof allNavItems)[number]["id"];
 const IDEMPOTENCY_STORAGE_KEY = "jasdorqu.checkout-request.v1";
+const paymentIdempotencyKeys = new Map<string, string>();
+
+function getPaymentIdempotencyKey(orderId: string): string {
+  const cached = paymentIdempotencyKeys.get(orderId);
+  if (cached) return cached;
+  const storageKey = `jasdorqu.payment-request.${orderId}`;
+  try {
+    const stored = sessionStorage.getItem(storageKey);
+    if (stored && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stored)) {
+      paymentIdempotencyKeys.set(orderId, stored);
+      return stored;
+    }
+  } catch { /* The in-memory key still protects repeated attempts in this tab. */ }
+  const key = crypto.randomUUID();
+  paymentIdempotencyKeys.set(orderId, key);
+  try { sessionStorage.setItem(storageKey, key); } catch { /* Best effort; the server also enforces one attempt per order. */ }
+  return key;
+}
 
 async function checkoutFingerprint(items: unknown, customerName: string, customerPhone: string) {
   const serialized = JSON.stringify({ items, customerName: customerName.trim(), customerPhone: customerPhone.trim() });
@@ -79,12 +96,31 @@ interface PendingOutletSelection {
   outlet: CustomerOutlet;
 }
 
+function parseCustomizationGroups(value: unknown): DealCustomizationGroup[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): DealCustomizationGroup[] => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return [];
+    const group = entry as Record<string, unknown>;
+    if (typeof group.id !== "string" || typeof group.label !== "string" || !Array.isArray(group.choices)) return [];
+    const choices = group.choices.flatMap((candidate): DealCustomizationGroup["choices"][number][] => {
+      if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return [];
+      const choice = candidate as Record<string, unknown>;
+      if (typeof choice.id !== "string" || typeof choice.label !== "string" ||
+        !Number.isSafeInteger(choice.priceAdjustmentIdr) || Number(choice.priceAdjustmentIdr) < 0) return [];
+      return [{ id: choice.id, label: choice.label, priceAdjustmentIdr: Number(choice.priceAdjustmentIdr) }];
+    });
+    if (choices.length === 0) return [];
+    return [{ id: group.id, label: group.label, choices }];
+  });
+}
+
 export default function CustomerApp() {
   const [activeTab, setActiveTab] = useState<MainTab>("Beranda");
   const [selectedCategory, setSelectedCategory] = useState<CatalogFilter>("all");
   const [search, setSearch] = useState("");
   const [selectedDeal, setSelectedDeal] = useState<SimulatedDeal | null>(null);
   const [outlets, setOutlets] = useState<CustomerOutlet[]>([]);
+  const [previewMode, setPreviewMode] = useState(false);
   const [selectedOutletId, setSelectedOutletId] = useState<string | null>(null);
   const [isOutletListReady, setIsOutletListReady] = useState(false);
   const [outletError, setOutletError] = useState("");
@@ -112,7 +148,7 @@ export default function CustomerApp() {
   const [orderSuccessNotice, setOrderSuccessNotice] = useState("");
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [paymentTransactions, setPaymentTransactions] = useState<PaymentTransactionRecord[]>([]);
-  const [isPaymentsReady, setIsPaymentsReady] = useState(false);
+  const isPaymentsReady = true;
   const [paymentStorageAvailable, setPaymentStorageAvailable] = useState(true);
   const [isCreatingPayment, setIsCreatingPayment] = useState(false);
   const [paymentNotice, setPaymentNotice] = useState("");
@@ -175,9 +211,10 @@ export default function CustomerApp() {
   useEffect(() => {
     let active = true;
     void fetch("/api/outlets", { cache: "no-store" })
-      .then(async (response) => ({ response, result: await response.json() as { outlets?: Array<Record<string, unknown>>; error?: string } }))
+      .then(async (response) => ({ response, result: await response.json() as { outlets?: Array<Record<string, unknown>>; error?: string; previewMode?: boolean } }))
       .then(({ response, result }) => {
         if (!active) return;
+        if (typeof result.previewMode === "boolean") setPreviewMode(result.previewMode);
         if (!response.ok || !Array.isArray(result.outlets)) {
           setOutletError(result.error ?? "Daftar outlet belum dapat dimuat.");
           setIsOutletListReady(true);
@@ -224,9 +261,10 @@ export default function CustomerApp() {
     }
 
     void fetch(`/api/catalog?outletId=${encodeURIComponent(selectedOutlet.id)}`, { cache: "no-store" })
-      .then(async (response) => ({ response, result: await response.json() as { deals?: Array<Record<string, unknown>>; error?: string } }))
+      .then(async (response) => ({ response, result: await response.json() as { deals?: Array<Record<string, unknown>>; error?: string; previewMode?: boolean } }))
       .then(({ response, result }) => {
         if (!active) return;
+        if (typeof result.previewMode === "boolean") setPreviewMode(result.previewMode);
         if (!response.ok || !Array.isArray(result.deals)) {
           setPublishedDeals([]);
           setCatalogError(result.error ?? "Menu outlet belum dapat dimuat.");
@@ -235,16 +273,27 @@ export default function CustomerApp() {
         const live = result.deals.flatMap((row): SimulatedDeal[] => {
           if (typeof row.deal_id !== "string" || typeof row.product_id !== "string" || typeof row.name !== "string" || typeof row.outlet_id !== "string" || typeof row.outlet_name !== "string" || typeof row.merchant_name !== "string") return [];
           const reference = Number(row.reference_price_idr), selling = Number(row.selling_price_idr);
-          if (!Number.isSafeInteger(reference) || !Number.isSafeInteger(selling) || reference < 0 || selling < 0 || row.availability !== "available") return [];
+          if (!Number.isSafeInteger(reference) || !Number.isSafeInteger(selling) || reference < 0 || selling < 0 ||
+            !["available", "unavailable"].includes(String(row.availability))) return [];
           const variants = Array.isArray(row.variants) ? row.variants.flatMap((v): SimulatedDeal["variants"][number][] => {
-            if (typeof v !== "object" || v === null || typeof (v as Record<string, unknown>).id !== "string" || typeof (v as Record<string, unknown>).label !== "string") return [];
+            if (typeof v !== "object" || v === null || typeof (v as Record<string, unknown>).id !== "string" ||
+              typeof (v as Record<string, unknown>).label !== "string" ||
+              !Number.isSafeInteger((v as Record<string, unknown>).referencePriceIdr)) return [];
             const item = v as { id: string; label: string; referencePriceIdr: number };
             return [{ id: item.id, label: item.label, priceAdjustmentIdr: Number(item.referencePriceIdr) - reference }];
           }) : [];
+          const stockQuantity = Number.isSafeInteger(row.stock_quantity) && Number(row.stock_quantity) >= 0
+            ? Number(row.stock_quantity)
+            : null;
           return [{
             id: row.deal_id, name: row.name, merchantName: String(row.merchant_name), outletId: String(row.outlet_id), outletName: String(row.outlet_name),
-            category: String(row.category || "food") as SimulatedDeal["category"], description: String(row.description || ""), imageTone: "bg-jq-mint", imageLabel: "•",
-            referencePriceIdr: reference, dealPriceIdr: selling, availability: "available", featured: false, simulation: false, variants,
+            category: String(row.category || "food") as SimulatedDeal["category"], description: String(row.description || ""),
+            imageTone: typeof row.image_tone === "string" ? row.image_tone : "bg-jq-mint",
+            imageLabel: typeof row.image_label === "string" ? row.image_label : "•",
+            referencePriceIdr: reference, dealPriceIdr: selling,
+            availability: row.availability as SimulatedDeal["availability"],
+            featured: row.featured === true, simulation: result.previewMode === true, variants, stockQuantity,
+            customizationGroups: parseCustomizationGroups(row.customization_groups),
           }];
         });
         setPublishedDeals(live);
@@ -261,11 +310,15 @@ export default function CustomerApp() {
   useEffect(() => {
     let active = true;
 
+    if (!isOutletListReady) return () => { active = false; };
+
     void localCartRepository.load().then((result) => {
       if (!active) return;
 
-      setCart(result.lines);
+      const lines = previewMode ? result.lines : result.lines.filter((line) => !line.isPreview);
+      setCart(lines);
       setStorageAvailable(result.available);
+      if (lines.length !== result.lines.length) void localCartRepository.save(lines);
       if (result.recoveredInvalidData) {
         setNotice("Data keranjang lama tidak valid, jadi keranjang dibersihkan.");
       }
@@ -275,24 +328,50 @@ export default function CustomerApp() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isOutletListReady, previewMode]);
 
   useEffect(() => {
+    if (!selectedOrderId) return;
     let active = true;
-    void localPaymentRepository.load().then((result) => {
-      if (!active) return;
-      setPayments(result.payments);
-      setPaymentTransactions(result.transactions);
-      setPaymentStorageAvailable(result.available);
-      if (result.recoveredInvalidData) {
-        setPaymentNotice("Sebagian catatan payment lokal tidak valid dan telah dibersihkan.");
+    const refreshPayment = async () => {
+      try {
+        const response = await fetch(`/api/orders/${encodeURIComponent(selectedOrderId)}/payment`, { cache: "no-store" });
+        const body = await response.json() as {
+          payment?: PaymentRecord | null;
+          transactions?: PaymentTransactionRecord[];
+          orderStatus?: Order["status"] | null;
+          error?: string;
+        };
+        if (!response.ok || !Array.isArray(body.transactions)) throw new Error(body.error ?? "Status pembayaran belum dapat dimuat.");
+        if (!active) return;
+        setPayments((current) => [
+          ...(body.payment ? [body.payment] : []),
+          ...current.filter((payment) => payment.orderId !== selectedOrderId),
+        ]);
+        setPaymentTransactions((current) => [
+          ...body.transactions!,
+          ...current.filter((transaction) => transaction.orderId !== selectedOrderId),
+        ]);
+        if (body.orderStatus) {
+          setOrders((current) => current.map((order) => order.id === selectedOrderId
+            ? { ...order, status: body.orderStatus! }
+            : order));
+        }
+        setPaymentStorageAvailable(true);
+        setPaymentNotice("");
+      } catch {
+        if (!active) return;
+        setPaymentStorageAvailable(false);
+        setPaymentNotice("Status pembayaran dari server belum dapat dimuat.");
       }
-      setIsPaymentsReady(true);
-    });
+    };
+    void refreshPayment();
+    const interval = window.setInterval(() => { void refreshPayment(); }, 10_000);
     return () => {
       active = false;
+      window.clearInterval(interval);
     };
-  }, []);
+  }, [selectedOrderId]);
 
   useEffect(() => {
     if (!isCartReady || !storageAvailable) return;
@@ -334,7 +413,7 @@ export default function CustomerApp() {
     const deal = catalogDeals.find((item) => item.id === selection.productId);
     if (
       !deal ||
-      deal.simulation ||
+      (deal.simulation && !previewMode) ||
       deal.availability !== "available" ||
       !Number.isInteger(selection.quantity) ||
       selection.quantity < 1 ||
@@ -343,19 +422,26 @@ export default function CustomerApp() {
       selection.outletId !== selectedOutletId ||
       (selection.variantId !== null &&
         !deal.variants.some((variant) => variant.id === selection.variantId)) ||
+      Object.entries(selection.customizations ?? {}).some(([groupId, choiceId]) =>
+        !deal.customizationGroups?.some((group) =>
+          group.id === groupId && group.choices.some((choice) => choice.id === choiceId))) ||
       selection.outletId !== deal.outletId
     ) {
       return false;
     }
 
-    const matchingLine = cart.find(
-      (line) =>
-        line.productId === selection.productId &&
-        line.variantId === selection.variantId,
-    );
+    const normalizedSelection = { ...selection, customizations: selection.customizations ?? {} };
+    const matchingLine = cart.find((line) => getCartLineKey(line) === getCartLineKey(normalizedSelection));
 
     if (matchingLine && matchingLine.quantity + selection.quantity > 99) {
       setNotice("Jumlah tiap produk di keranjang maksimal 99 item.");
+      return false;
+    }
+    const productQuantity = cart.filter((line) => line.productId === selection.productId)
+      .reduce((total, line) => total + line.quantity, 0);
+    if (deal.stockQuantity !== null && deal.stockQuantity !== undefined &&
+      productQuantity + selection.quantity > deal.stockQuantity) {
+      setNotice(`Stok simulasi tersisa ${Math.max(0, deal.stockQuantity - productQuantity)} item.`);
       return false;
     }
 
@@ -367,13 +453,10 @@ export default function CustomerApp() {
     }
 
     setCart((currentCart) => {
-      const existingLine = currentCart.find(
-        (line) =>
-          line.productId === selection.productId &&
-          line.variantId === selection.variantId,
-      );
+      const lineToAdd = { ...normalizedSelection, isPreview: previewMode || undefined };
+      const existingLine = currentCart.find((line) => getCartLineKey(line) === getCartLineKey(lineToAdd));
 
-      if (!existingLine) return [...currentCart, selection];
+      if (!existingLine) return [...currentCart, lineToAdd];
 
       return currentCart.map((line) =>
         line === existingLine
@@ -392,8 +475,15 @@ export default function CustomerApp() {
       setNotice(`Jumlah tiap produk maksimal ${MAX_CART_LINE_QUANTITY} item.`);
       return;
     }
+    const deal = catalogDeals.find((item) => item.id === line.productId);
+    const productQuantity = cart.filter((item) => item.productId === line.productId)
+      .reduce((total, item) => total + item.quantity, 0);
+    if (deal?.stockQuantity !== null && deal?.stockQuantity !== undefined && productQuantity >= deal.stockQuantity) {
+      setNotice("Stok simulasi sudah mencapai batas.");
+      return;
+    }
     setCart((current) =>
-      setCartLineQuantity(current, `${line.productId}:${line.variantId ?? "default"}`, line.quantity + 1),
+      setCartLineQuantity(current, getCartLineKey(line), line.quantity + 1),
     );
     clearQuote();
     setCartView("cart");
@@ -403,7 +493,7 @@ export default function CustomerApp() {
   const handleDecrease = (line: CartLine) => {
     if (line.quantity <= 1) return;
     setCart((current) =>
-      setCartLineQuantity(current, `${line.productId}:${line.variantId ?? "default"}`, line.quantity - 1),
+      setCartLineQuantity(current, getCartLineKey(line), line.quantity - 1),
     );
     clearQuote();
     setCartView("cart");
@@ -412,7 +502,7 @@ export default function CustomerApp() {
 
   const handleRemove = (line: CartLine) => {
     setCart((current) =>
-      removeCartLine(current, `${line.productId}:${line.variantId ?? "default"}`),
+      removeCartLine(current, getCartLineKey(line)),
     );
     clearQuote();
     setCartView("cart");
@@ -432,7 +522,7 @@ export default function CustomerApp() {
       setNotice(validation.message);
       return;
     }
-    if (!cart.every((line) => publishedDeals.some((deal) => deal.id === line.productId))) {
+    if (!previewMode && !cart.every((line) => publishedDeals.some((deal) => deal.id === line.productId && !deal.simulation))) {
       setNotice("Item simulasi lama tidak dapat menjadi order. Hapus item tersebut dan pilih penawaran merchant dari database.");
       return;
     }
@@ -455,7 +545,12 @@ export default function CustomerApp() {
     if (!validation.isValid || !validation.customer) return;
     setIsOrderSaving(true);
     setOrderErrors([]);
-    const items = cart.map((line) => ({ dealId: line.productId, variantId: line.variantId, quantity: line.quantity }));
+    const items = cart.map((line) => ({
+      dealId: line.productId,
+      variantId: line.variantId,
+      quantity: line.quantity,
+      ...(line.customizations ? { customizations: line.customizations } : {}),
+    }));
     try {
       const response = await fetch("/api/orders/quote", {
         method: "POST",
@@ -554,14 +649,6 @@ export default function CustomerApp() {
   const handleCreatePayment = async (orderId: string, method: PaymentMethod) => {
     setIsCreatingPayment(true);
     setPaymentNotice("");
-    const storedPayments = await localPaymentRepository.load();
-    setPaymentStorageAvailable(storedPayments.available);
-    if (!storedPayments.available) {
-      setPaymentNotice("Penyimpanan lokal tidak tersedia. Payment simulasi tidak dibuat.");
-      setIsCreatingPayment(false);
-      return;
-    }
-
     const order = orders.find((item) => item.id === orderId);
     if (!order) {
       setPaymentNotice("Order tidak ditemukan pada sesi ini.");
@@ -569,31 +656,77 @@ export default function CustomerApp() {
       return;
     }
 
-    const result = await createPaymentAttempt(order, method, storedPayments.payments, mockPaymentProvider);
-    if (!result.payment || !result.transaction) {
-      if (result.payment && result.reused) {
-        setPayments(storedPayments.payments);
-        setPaymentTransactions(storedPayments.transactions);
-        setPaymentNotice("Payment pending yang masih aktif digunakan kembali; tidak ada attempt baru.");
-      } else {
-        setPaymentNotice(result.errors.join(" "));
+    try {
+      const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ method, idempotencyKey: getPaymentIdempotencyKey(orderId) }),
+      });
+      const body = await response.json() as {
+        payment?: PaymentRecord;
+        transactions?: PaymentTransactionRecord[];
+        orderStatus?: Order["status"];
+        reused?: boolean;
+        error?: string;
+      };
+
+      if (!response.ok || !body.payment || !Array.isArray(body.transactions)) {
+        setPaymentStorageAvailable(response.status !== 503);
+        setPaymentNotice(body.error ?? "Payment attempt belum dapat dibuat.");
+        return;
       }
-      setIsCreatingPayment(false);
-      return;
-    }
-
-    const saved = await localPaymentRepository.addAttempt(result.payment, result.transaction);
-    if (!saved) {
-      setPaymentNotice("Payment simulasi gagal disimpan. Tidak ada status order atau pembayaran yang diubah.");
+      setPayments((current) => [body.payment!, ...current.filter((payment) => payment.orderId !== orderId)]);
+      setPaymentTransactions((current) => [
+        ...body.transactions!,
+        ...current.filter((transaction) => transaction.orderId !== orderId),
+      ]);
+      if (body.orderStatus) {
+        setOrders((current) => current.map((currentOrder) => currentOrder.id === orderId
+          ? { ...currentOrder, status: body.orderStatus! }
+          : currentOrder));
+      }
+      setPaymentStorageAvailable(true);
+      setPaymentNotice(body.reused
+        ? "Payment pending yang sama digunakan kembali; tidak ada attempt baru."
+        : "Payment attempt tersimpan di server dan menunggu webhook provider. Tidak ada uang sungguhan diproses.");
+    } catch {
       setPaymentStorageAvailable(false);
+      setPaymentNotice("Koneksi pembayaran gagal. Coba ulang; kunci idempotensi mencegah payment ganda.");
+    } finally {
       setIsCreatingPayment(false);
-      return;
     }
+  };
 
-    setPayments([result.payment, ...storedPayments.payments]);
-    setPaymentTransactions([result.transaction, ...storedPayments.transactions]);
-    setPaymentNotice("Payment attempt simulasi dibuat dalam status pending. Tidak ada instruksi pembayaran sungguhan.");
-    setIsCreatingPayment(false);
+  const handleSimulatePayment = async (orderId: string, outcome: "paid" | "failed" | "expired") => {
+    setPaymentNotice("");
+    try {
+      const response = await fetch("/api/preview/payments/simulate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ orderId, outcome }),
+      });
+      const body = await response.json() as {
+        payment?: PaymentRecord | null;
+        transactions?: PaymentTransactionRecord[];
+        orderStatus?: Order["status"] | null;
+        error?: string;
+      };
+      if (!response.ok || !Array.isArray(body.transactions)) throw new Error(body.error ?? "Simulasi pembayaran gagal.");
+      setPayments((current) => [
+        ...(body.payment ? [body.payment] : []),
+        ...current.filter((payment) => payment.orderId !== orderId),
+      ]);
+      setPaymentTransactions((current) => [
+        ...body.transactions!,
+        ...current.filter((transaction) => transaction.orderId !== orderId),
+      ]);
+      if (body.orderStatus) {
+        setOrders((current) => current.map((order) => order.id === orderId ? { ...order, status: body.orderStatus! } : order));
+      }
+      setPaymentNotice("Status demo diperbarui melalui handler webhook terverifikasi. Tidak ada transaksi uang sungguhan.");
+    } catch (error) {
+      setPaymentNotice(error instanceof Error ? error.message : "Simulasi pembayaran gagal.");
+    }
   };
 
   const filteredDeals = filterDeals(catalogDeals, selectedCategory, search);
@@ -606,6 +739,7 @@ export default function CustomerApp() {
   return (
     <main className="min-h-screen bg-jq-cream text-jq-ink">
       <div className="mx-auto min-h-screen w-full max-w-[960px] overflow-hidden bg-jq-cream pb-28 shadow-sm">
+        {previewMode && <p role="status" className="bg-[#7a4b00] px-4 py-2 text-center text-xs font-black uppercase tracking-wide text-white">Development Preview · Semua data dan pembayaran adalah DEMO</p>}
         {activeTab === "Pesanan" ? (
           cartSummary && (cartView === "identity" || cartView === "review") ? (
           <CheckoutPanel
@@ -668,6 +802,8 @@ export default function CustomerApp() {
             isCreatingPayment={isCreatingPayment}
             paymentNotice={paymentNotice}
             onCreatePayment={handleCreatePayment}
+            previewMode={previewMode}
+            onSimulatePayment={handleSimulatePayment}
             onStartNewCheckout={() => {
               setSelectedOrderId(null);
               setPaymentNotice("");
@@ -695,7 +831,7 @@ export default function CustomerApp() {
               }}
               onClearSearch={() => setSearch("")}
             />
-            <SimulationNotice />
+            <SimulationNotice previewMode={previewMode} />
 
             <div className="mx-jq-page mt-4 flex flex-wrap items-center justify-between gap-3 rounded-jq-card border border-jq-border bg-jq-white p-4">
               <div className="min-w-0">
@@ -803,6 +939,7 @@ export default function CustomerApp() {
         <ProductDetailDialog
           key={selectedDeal.id}
           deal={selectedDeal}
+          allowSimulationCheckout={previewMode}
           onClose={() => setSelectedDeal(null)}
           onAddToCart={handleAddToCart}
         />

@@ -17,6 +17,7 @@ const migrations = [
   { version: "0002_order_transactions", path: resolve(process.cwd(), "src/features/merchant/migrations/0002_order_transactions.sql") },
   { version: "0003_order_snapshot_guards", path: resolve(process.cwd(), "src/features/merchant/migrations/0003_order_snapshot_guards.sql") },
   { version: "0004_outlet_first_orders", path: resolve(process.cwd(), "src/features/merchant/migrations/0004_outlet_first_orders.sql") },
+  { version: "0005_payment_gateway_foundation", path: resolve(process.cwd(), "src/features/merchant/migrations/0005_payment_gateway_foundation.sql") },
 ];
 const preparedMigrations = await Promise.all(migrations.map(async (migration) => {
   const contents = await readFile(migration.path, "utf8");

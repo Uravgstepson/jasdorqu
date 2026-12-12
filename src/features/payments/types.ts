@@ -5,12 +5,14 @@ export type PaymentStatus =
   | "paid"
   | "failed"
   | "expired"
+  | "cancelled"
+  | "refund_pending"
   | "refunded"
   | "partially_refunded";
 
 export type PaymentMethod = "qris" | "virtual_account" | "ewallet";
-export type PaymentProviderId = "mock" | "midtrans" | "xendit";
-export type PaymentOutcome = "paid" | "failed" | "expired";
+export type PaymentProviderId = "mock" | "doku" | "midtrans" | "xendit";
+export type PaymentOutcome = "paid" | "failed" | "expired" | "cancelled" | "refund_pending" | "refunded";
 
 export interface PaymentRecord {
   id: string;
@@ -18,6 +20,7 @@ export interface PaymentRecord {
   provider: PaymentProviderId;
   providerReference: string | null;
   amountIdr: number;
+  gatewayFeeIdr: number;
   currency: "IDR";
   method: PaymentMethod;
   status: PaymentStatus;
@@ -26,6 +29,8 @@ export interface PaymentRecord {
   paidAt: string | null;
   updatedAt: string;
   refundedAmountIdr: number;
+  checkoutUrl: string | null;
+  instructions: string[];
 }
 
 export type PaymentTransactionType =
@@ -52,28 +57,19 @@ export interface PaymentTransactionRecord {
   note: string;
 }
 
-export interface PaymentLoadResult {
-  payments: PaymentRecord[];
-  transactions: PaymentTransactionRecord[];
-  available: boolean;
-  recoveredInvalidData: boolean;
-}
-
-export interface PaymentRepository {
-  load(): Promise<PaymentLoadResult>;
-  addAttempt(payment: PaymentRecord, transaction: PaymentTransactionRecord): Promise<boolean>;
-}
-
 export interface PaymentIntentInput {
   paymentId: string;
   orderId: string;
   amountIdr: number;
+  idempotencyKey: string;
   method: PaymentMethod;
   expiresAt: string;
 }
 
 export interface PaymentIntent {
   providerReference: string;
+  checkoutUrl?: string | null;
+  instructions?: string[];
 }
 
 export interface PaymentProvider {
@@ -88,6 +84,8 @@ export interface PaymentWebhookEvent {
   providerReference: string;
   outcome: PaymentOutcome;
   amountIdr: number;
+  refundAmountIdr?: number;
+  refundReference?: string;
   currency: "IDR";
   occurredAt: string;
 }

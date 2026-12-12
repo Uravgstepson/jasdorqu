@@ -1,4 +1,4 @@
-import { MAX_CART_LINE_QUANTITY } from "./cart-service";
+import { getCartLineKey, MAX_CART_LINE_QUANTITY } from "./cart-service";
 import type { CartLine } from "./types";
 
 const STORAGE_KEY = "jasdorqu.cart";
@@ -55,11 +55,18 @@ function sanitizeCartLines(value: unknown): {
       Number.isInteger(entry.quantity) &&
       entry.quantity >= 1 &&
       entry.quantity <= MAX_CART_LINE_QUANTITY;
+    const rawCustomizations = entry.customizations;
+    const validCustomizations = rawCustomizations === undefined ||
+      (isRecord(rawCustomizations) &&
+        Object.keys(rawCustomizations).length <= 12 &&
+        Object.entries(rawCustomizations).every(([groupId, choiceId]) =>
+          groupId.length <= 64 && typeof choiceId === "string" && choiceId.length <= 64));
 
     if (
       !validIdentity ||
       !validVariant ||
-      !validQuantity
+      !validQuantity ||
+      !validCustomizations
     ) {
       recoveredInvalidData = true;
       continue;
@@ -70,10 +77,11 @@ function sanitizeCartLines(value: unknown): {
       outletId: entry.outletId as string,
       variantId: entry.variantId as string | null,
       quantity: entry.quantity as number,
+      ...(isRecord(rawCustomizations) ? { customizations: rawCustomizations as Record<string, string> } : {}),
+      ...(entry.isPreview === true ? { isPreview: true } : {}),
     };
     const existingLine = lines.find(
-      (item) =>
-        item.productId === line.productId && item.variantId === line.variantId,
+      (item) => getCartLineKey(item) === getCartLineKey(line),
     );
 
     if (existingLine) {

@@ -67,6 +67,7 @@ export async function createPaymentAttempt(
     orderId: order.id,
     // Amount always comes from the saved order snapshot, never from a UI amount field.
     amountIdr: order.grandTotalIdr,
+    idempotencyKey: id,
     method,
     expiresAt,
   };
@@ -78,6 +79,7 @@ export async function createPaymentAttempt(
     provider: provider.id,
     providerReference: intent.providerReference,
     amountIdr: order.grandTotalIdr,
+    gatewayFeeIdr: 0,
     currency: "IDR",
     method,
     status: "pending",
@@ -86,6 +88,8 @@ export async function createPaymentAttempt(
     paidAt: null,
     updatedAt: timestamp,
     refundedAmountIdr: 0,
+    checkoutUrl: intent.checkoutUrl ?? null,
+    instructions: intent.instructions ?? [],
   };
   const transaction = createPaymentTransaction(payment, "payment_initiated", timestamp, "Payment simulasi dibuat; belum ada instruksi pembayaran yang dapat dipakai.");
   return { payment, transaction, reused: false, errors: [] };
@@ -121,13 +125,16 @@ export function canTransitionPaymentStatus(
   hasRefundRecord = false,
 ): boolean {
   if (current === "pending") {
-    return providerVerified && ["paid", "failed", "expired"].includes(next);
+    return providerVerified && ["paid", "failed", "expired", "cancelled"].includes(next);
   }
   if (current === "paid") {
-    return hasRefundRecord && ["refunded", "partially_refunded"].includes(next);
+    return providerVerified && hasRefundRecord && ["refund_pending", "refunded", "partially_refunded"].includes(next);
+  }
+  if (current === "refund_pending") {
+    return providerVerified && hasRefundRecord && ["refunded", "partially_refunded", "paid"].includes(next);
   }
   if (current === "partially_refunded") {
-    return hasRefundRecord && next === "refunded";
+    return providerVerified && hasRefundRecord && ["refund_pending", "partially_refunded", "refunded"].includes(next);
   }
   return false;
 }
@@ -147,7 +154,9 @@ export function applyVerifiedWebhookEvent(
     error,
   });
   if (!verified) return reject("Signature webhook tidak valid.");
-  if (payment.status !== "pending") return reject("Payment attempt sudah terminal dan tidak dapat diproses ulang.");
+  if (!["paid", "failed", "expired", "cancelled"].includes(event.outcome) && !["paid", "refund_pending", "refunded", "partially_refunded"].includes(payment.status)) {
+    return reject("Status pembayaran tidak mendukung event ini.");
+  }
   if (
     event.paymentId !== payment.id ||
     event.orderId !== payment.orderId ||
@@ -156,22 +165,33 @@ export function applyVerifiedWebhookEvent(
   if (event.amountIdr !== payment.amountIdr || event.currency !== payment.currency || event.amountIdr !== order.grandTotalIdr) {
     return reject("Nominal atau currency webhook tidak cocok dengan payment dan order tersimpan.");
   }
+  const isRefundEvent = event.outcome === "refund_pending" || event.outcome === "refunded";
+  const refundAmountIdr = event.refundAmountIdr ?? 0;
+  if (isRefundEvent && (!Number.isSafeInteger(refundAmountIdr) || refundAmountIdr <= 0 || payment.refundedAmountIdr + refundAmountIdr > payment.amountIdr)) {
+    return reject("Nominal refund tidak valid atau melebihi pembayaran.");
+  }
+  if (!isRefundEvent && payment.status !== "pending") return reject("Payment attempt sudah terminal dan tidak dapat diproses ulang.");
+  if (isRefundEvent && !["paid", "refund_pending", "partially_refunded"].includes(payment.status)) {
+    return reject("Refund hanya dapat diproses untuk pembayaran yang telah berhasil.");
+  }
   const occurredAt = Date.parse(event.occurredAt);
   if (Number.isNaN(occurredAt)) return reject("Waktu event provider tidak valid.");
-  if (Date.parse(order.expiresAt) <= occurredAt || Date.parse(order.expiresAt) <= now.getTime()) {
-    return reject("Order sudah kedaluwarsa dan tidak dapat dibayar.");
-  }
-  if (event.outcome === "paid" && occurredAt > Date.parse(payment.expiresAt)) {
-    return reject("Pembayaran kedaluwarsa tidak dapat ditandai paid tanpa rekonsiliasi provider.");
+  if (event.outcome === "paid") {
+    if (Date.parse(order.expiresAt) <= occurredAt || Date.parse(order.expiresAt) <= now.getTime()) {
+      return reject("Order sudah kedaluwarsa dan tidak dapat dibayar.");
+    }
+    if (occurredAt > Date.parse(payment.expiresAt)) {
+      return reject("Pembayaran kedaluwarsa tidak dapat ditandai paid tanpa rekonsiliasi provider.");
+    }
   }
 
   const statusByOutcome: Record<PaymentWebhookEvent["outcome"], PaymentStatus> = {
-    paid: "paid",
-    failed: "failed",
-    expired: "expired",
+    paid: "paid", failed: "failed", expired: "expired", cancelled: "cancelled",
+    refund_pending: "refund_pending",
+    refunded: payment.refundedAmountIdr + refundAmountIdr === payment.amountIdr ? "refunded" : "partially_refunded",
   };
   const nextStatus = statusByOutcome[event.outcome];
-  if (!canTransitionPaymentStatus(payment.status, nextStatus, true)) {
+  if (!canTransitionPaymentStatus(payment.status, nextStatus, true, isRefundEvent)) {
     return reject("Transisi status pembayaran tidak diizinkan.");
   }
 
@@ -180,18 +200,17 @@ export function applyVerifiedWebhookEvent(
     ...payment,
     status: nextStatus,
     paidAt: nextStatus === "paid" ? event.occurredAt : null,
+    refundedAmountIdr: event.outcome === "refunded" ? payment.refundedAmountIdr + refundAmountIdr : payment.refundedAmountIdr,
     updatedAt,
   };
-  const orderStatusByOutcome: Record<PaymentWebhookEvent["outcome"], OrderStatus> = {
-    paid: "paid",
-    failed: "payment_failed",
-    expired: "expired",
+  const orderStatusByOutcome: Partial<Record<PaymentWebhookEvent["outcome"], OrderStatus>> = {
+    paid: "paid", failed: "payment_failed", expired: "expired", cancelled: "cancelled",
   };
   return {
     accepted: true,
     duplicate: false,
     payment: updatedPayment,
-    orderStatus: orderStatusByOutcome[event.outcome],
+    orderStatus: orderStatusByOutcome[event.outcome] ?? null,
     error: null,
   };
 }

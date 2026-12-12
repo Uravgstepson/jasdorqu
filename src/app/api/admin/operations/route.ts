@@ -2,6 +2,8 @@ import { getDatabase } from "../../../../features/merchant/server/database";
 import { isAdminSessionValid } from "../../../../features/merchant/server/session";
 import { calculateDealPrices } from "../../../../features/merchant/pricing";
 import { isDealEligibleForApproval, validateDealConfiguration } from "../../../../features/merchant/validation";
+import { createPreviewAdminRow, listPreviewAdminRows, updatePreviewAdminRow } from "../../../../features/preview/server/preview-admin-repository";
+import { isPreviewModeEnabled } from "../../../../features/preview/server/preview-mode";
 
 export const runtime = "nodejs";
 
@@ -21,9 +23,13 @@ const str = (v: unknown, max = 5000) => typeof v === "string" && v.length <= max
 const money = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0 && Number(v) <= 100_000_000;
 
 export async function GET(request: Request) {
-  if (!await isAdminSessionValid()) return Response.json({ error: "Akses admin diperlukan." }, { status: 401 });
+  const previewMode = isPreviewModeEnabled();
+  if (!previewMode && !await isAdminSessionValid()) return Response.json({ error: "Akses admin diperlukan." }, { status: 401 });
   const kind = new URL(request.url).searchParams.get("kind") as Kind | null;
   if (!kind || !kinds.has(kind)) return Response.json({ error: "Jenis data tidak dikenal." }, { status: 400 });
+  if (previewMode) {
+    return Response.json({ rows: listPreviewAdminRows(kind), previewMode: true }, { headers: { "Cache-Control": "no-store" } });
+  }
   try {
     const sql = getDatabase();
     const rows = kind === "activity"
@@ -55,10 +61,18 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!await isAdminSessionValid()) return Response.json({ error: "Akses admin diperlukan." }, { status: 401 });
+  const previewMode = isPreviewModeEnabled();
+  if (!previewMode && !await isAdminSessionValid()) return Response.json({ error: "Akses admin diperlukan." }, { status: 401 });
   const body = await request.json().catch(() => null);
   if (!isRecord(body) || typeof body.kind !== "string" || !kinds.has(body.kind as Kind)) return Response.json({ error: "Payload tidak valid." }, { status: 400 });
   const { kind } = body as { kind: Kind };
+  if (previewMode) {
+    try {
+      return Response.json({ row: createPreviewAdminRow(kind, body.data), previewMode: true }, { status: 201 });
+    } catch (error) {
+      return Response.json({ error: error instanceof Error ? error.message : "Data demo tidak dapat dibuat." }, { status: 400 });
+    }
+  }
   const d = isRecord(body.data) ? body.data : {};
   const actor = "Admin";
   try {
@@ -126,12 +140,21 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  if (!await isAdminSessionValid()) return Response.json({ error: "Akses admin diperlukan." }, { status: 401 });
+  const previewMode = isPreviewModeEnabled();
+  if (!previewMode && !await isAdminSessionValid()) return Response.json({ error: "Akses admin diperlukan." }, { status: 401 });
   const body = await request.json().catch(() => null);
   if (!isRecord(body) || typeof body.kind !== "string" || typeof body.id !== "string" || typeof body.action !== "string") return Response.json({ error: "Permintaan tidak valid." }, { status: 400 });
   const id = body.id;
   const kind = body.kind;
   const action = body.action;
+  if (previewMode) {
+    if (!kinds.has(kind as Kind) || !id || !action) return Response.json({ error: "Permintaan tidak valid." }, { status: 400 });
+    try {
+      return Response.json({ row: updatePreviewAdminRow(kind as Kind, id, action, body.data ?? body), previewMode: true });
+    } catch (error) {
+      return Response.json({ error: error instanceof Error ? error.message : "Data demo tidak dapat diperbarui." }, { status: 400 });
+    }
+  }
   const actor = "Admin";
   try {
     const sql = getDatabase();

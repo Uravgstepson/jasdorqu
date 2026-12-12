@@ -6,7 +6,7 @@ import { sanitizeCustomerName, sanitizeCustomerPhone } from "../order-validation
 import type { Order, OrderProductSnapshot, OrderStatus } from "../types";
 import { signOrderQuote } from "./guest-session";
 
-type DatabaseQuery = Sql | TransactionSql;
+export type DatabaseQuery = Sql | TransactionSql;
 const MAX_ORDER_LINES = 50;
 const QUOTE_TTL_MS = 5 * 60_000;
 const ORDER_TTL_MS = 30 * 60_000;
@@ -266,6 +266,9 @@ function toOrder(row: Record<string, unknown>): Order {
     subtotalIdr: Number(row.subtotal_idr), discountTotalIdr: Number(row.discount_total_idr),
     referenceTotalIdr: products.reduce((sum, product) => sum + product.referencePriceIdr * product.quantity, 0),
     totalSavingsIdr: Number(row.discount_total_idr),
+    merchantGoodsAmountIdr: Number(row.merchant_goods_amount_idr ?? row.total_amount_idr ?? row.grand_total_idr),
+    serviceFeeIdr: Number(row.service_fee_idr ?? 0),
+    additionalFeeIdr: Number(row.additional_fee_idr ?? 0),
     grandTotalIdr: Number(row.total_amount_idr ?? row.grand_total_idr), status: String(row.status) as OrderStatus,
     createdAt, updatedAt: new Date(String(row.updated_at)).toISOString(), expiresAt: new Date(String(row.expires_at)).toISOString(),
   };
@@ -284,6 +287,19 @@ const ORDER_SELECT = `SELECT o.*, COALESCE((
 
 async function loadOrder(query: DatabaseQuery, orderId: string, guestSessionId: string): Promise<Order | null> {
   const rows = await query`${query.unsafe(ORDER_SELECT)} WHERE o.id=${orderId}::uuid AND o.guest_session_id=${guestSessionId}::uuid`;
+  return rows[0] ? toOrder(rows[0]) : null;
+}
+
+export async function loadGuestOrderById(
+  query: DatabaseQuery,
+  orderId: string,
+  guestSessionId: string,
+): Promise<Order | null> {
+  return loadOrder(query, orderId, guestSessionId);
+}
+
+export async function loadOrderById(query: DatabaseQuery, orderId: string): Promise<Order | null> {
+  const rows = await query`${query.unsafe(ORDER_SELECT)} WHERE o.id=${orderId}::uuid`;
   return rows[0] ? toOrder(rows[0]) : null;
 }
 

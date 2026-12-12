@@ -18,7 +18,9 @@ interface OrderHistoryPanelProps {
   paymentStorageAvailable: boolean;
   isCreatingPayment: boolean;
   paymentNotice: string;
+  previewMode?: boolean;
   onCreatePayment: (orderId: string, method: PaymentMethod) => void;
+  onSimulatePayment?: (orderId: string, outcome: "paid" | "failed" | "expired") => void;
   onStartNewCheckout: () => void;
 }
 
@@ -48,7 +50,7 @@ export function OrderHistoryPanel(props: OrderHistoryPanelProps) {
             <p className="text-xs font-bold uppercase tracking-[0.12em] text-jq-ink-muted">Nomor order</p>
             <h2 className="mt-1 break-all text-2xl font-black text-jq-brand-dark">{selectedOrder.orderNumber}</h2>
             <span className="mt-3 inline-flex rounded-jq-capsule bg-jq-mint px-3 py-1.5 text-xs font-black text-jq-brand-dark">{statusLabels[selectedOrder.status]}</span>
-            <p className="mt-3 text-sm leading-6 text-jq-ink-muted">Order tersimpan di server. Pembayaran sungguhan belum tersedia.</p>
+            <p className="mt-3 text-sm leading-6 text-jq-ink-muted">{props.previewMode ? "Order DEMO tersimpan sementara di server development. Tidak ada pembayaran sungguhan." : "Order tersimpan di server. Pembayaran sungguhan belum tersedia."}</p>
           </div>
 
           <div className="rounded-jq-card-large border border-jq-border bg-jq-white p-5 shadow-sm">
@@ -79,6 +81,8 @@ export function OrderHistoryPanel(props: OrderHistoryPanelProps) {
             isCreating={props.isCreatingPayment}
             notice={props.paymentNotice}
             onCreateAttempt={(method) => props.onCreatePayment(selectedOrder.id, method)}
+            previewMode={props.previewMode}
+            onSimulatePayment={props.onSimulatePayment ? (outcome) => props.onSimulatePayment?.(selectedOrder.id, outcome) : undefined}
             onStartNewCheckout={props.onStartNewCheckout}
           />
           <button type="button" onClick={props.onBackToHistory} className="min-h-12 w-full rounded-jq-capsule border border-jq-border font-bold">Kembali ke riwayat</button>

@@ -21,6 +21,18 @@ export interface DealVariant {
   priceAdjustmentIdr: number;
 }
 
+export interface DealCustomizationChoice {
+  id: string;
+  label: string;
+  priceAdjustmentIdr: number;
+}
+
+export interface DealCustomizationGroup {
+  id: string;
+  label: string;
+  choices: readonly DealCustomizationChoice[];
+}
+
 export interface SimulatedDeal {
   id: string;
   name: string;
@@ -37,5 +49,7 @@ export interface SimulatedDeal {
   featured: boolean;
   simulation: boolean;
   variants: readonly DealVariant[];
+  stockQuantity?: number | null;
+  customizationGroups?: readonly DealCustomizationGroup[];
 }
 
